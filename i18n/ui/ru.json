@@ -1251,5 +1251,15 @@
   "ui.const.smart": "Умный выбор",
   "ui.const.bridge_sdk_level": "уровень Bridge SDK",
   "ui.const.weaker_than_bridge_sdk": "слабее Bridge SDK",
-  "ui.const.no_visible_choices": "видимых вариантов нет"
+  "ui.const.no_visible_choices": "видимых вариантов нет",
+  "ui.current_line.full_text_right": "Полный текст — справа, «Живая реплика»",
+  "ui.current_line.live_label": "Живая реплика — полный текст",
+  "ui.current_line.live_kicker": "Живая реплика",
+  "ui.current_line.live_waiting": "Ожидание обновления",
+  "ui.current_line.live_just_now": "только что",
+  "ui.current_line.live_updated_ago": "обновлено {seconds} с назад",
+  "ui.current_line.live_source_stable": "подтверждённая реплика",
+  "ui.current_line.live_source_observed": "кандидат (наблюдаемая реплика)",
+  "ui.current_line.live_source_raw": "последний raw OCR",
+  "ui.pipeline.agent.read_only_title_mode": "Агент в режиме {mode}: автоматические клики отключены"
 }

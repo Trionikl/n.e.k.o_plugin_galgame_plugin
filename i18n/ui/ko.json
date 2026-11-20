@@ -1251,5 +1251,15 @@
   "ui.mode_label.narrator": "나레이터 모드",
   "ui.tts.pipeline.agent": "Agent 경유",
   "ui.tts.pipeline.direct": "직접 출력",
-  "ui.tts.pipeline.off": "꺼짐"
+  "ui.tts.pipeline.off": "꺼짐",
+  "ui.current_line.full_text_right": "전체 텍스트는 오른쪽 “라이브 대사” 참조",
+  "ui.current_line.live_label": "라이브 대사 — 전체 텍스트",
+  "ui.current_line.live_kicker": "라이브 대사",
+  "ui.current_line.live_waiting": "업데이트 대기",
+  "ui.current_line.live_just_now": "방금",
+  "ui.current_line.live_updated_ago": "{seconds}초 전 업데이트",
+  "ui.current_line.live_source_stable": "확정 대사",
+  "ui.current_line.live_source_observed": "후보(관측된 대사)",
+  "ui.current_line.live_source_raw": "최신 raw OCR",
+  "ui.pipeline.agent.read_only_title_mode": "Agent가 {mode} 모드입니다: 자동 클릭이 꺼져 있습니다"
 }

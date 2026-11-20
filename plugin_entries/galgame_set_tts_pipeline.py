@@ -18,17 +18,19 @@ class _GalgameSetTtsPipelineMixin:
             "type": "object",
             "properties": {
                 "value": {"type": "string", "enum": sorted(TTS_OUTPUT_PIPELINES)},
+                # Алиас UI: интерфейс отправляет ключ ``pipeline`` (main.js: setTtsPipeline).
+                "pipeline": {"type": "string", "enum": sorted(TTS_OUTPUT_PIPELINES)},
             },
-            "required": ["value"],
         },
         llm_result_fields=["summary"],
     )
-    async def galgame_set_tts_pipeline(self, value: str, **_):
+    async def galgame_set_tts_pipeline(self, value: str | None = None, pipeline: str | None = None, **_):
         if self._cfg is None:
             return Err(SdkError(self._not_configured_message()))
-        pipeline = str(value or "").strip().lower()
-        if pipeline not in TTS_OUTPUT_PIPELINES:
-            return Err(SdkError(f"invalid tts pipeline: {value!r}"))
+        raw = str((value or "") or (pipeline or "")).strip().lower()
+        if raw not in TTS_OUTPUT_PIPELINES:
+            return Err(SdkError(f"invalid tts pipeline: {raw!r}"))
+        pipeline = raw
 
         old = str(getattr(self._cfg, "tts_output_pipeline", "agent") or "agent")
         try:

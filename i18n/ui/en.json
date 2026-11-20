@@ -1251,5 +1251,15 @@
   "ui.const.smart": "Smart",
   "ui.const.bridge_sdk_level": "Bridge SDK level",
   "ui.const.weaker_than_bridge_sdk": "weaker than Bridge SDK",
-  "ui.const.no_visible_choices": "no visible choices"
+  "ui.const.no_visible_choices": "no visible choices",
+  "ui.current_line.full_text_right": "Full text — on the right, “Live line”",
+  "ui.current_line.live_label": "Live line — full text",
+  "ui.current_line.live_kicker": "Live line",
+  "ui.current_line.live_waiting": "Waiting for update",
+  "ui.current_line.live_just_now": "just now",
+  "ui.current_line.live_updated_ago": "updated {seconds}s ago",
+  "ui.current_line.live_source_stable": "confirmed line",
+  "ui.current_line.live_source_observed": "candidate (observed line)",
+  "ui.current_line.live_source_raw": "latest raw OCR",
+  "ui.pipeline.agent.read_only_title_mode": "Agent in {mode} mode: automatic clicks are disabled"
 }

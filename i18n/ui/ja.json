@@ -1251,5 +1251,15 @@
   "ui.mode_label.narrator": "ナレーターモード",
   "ui.tts.pipeline.agent": "Agent 経由",
   "ui.tts.pipeline.direct": "直接出力",
-  "ui.tts.pipeline.off": "オフ"
+  "ui.tts.pipeline.off": "オフ",
+  "ui.current_line.full_text_right": "全文は右側の「ライブライン」参照",
+  "ui.current_line.live_label": "ライブライン — 全文",
+  "ui.current_line.live_kicker": "ライブライン",
+  "ui.current_line.live_waiting": "更新待ち",
+  "ui.current_line.live_just_now": "たった今",
+  "ui.current_line.live_updated_ago": "{seconds}秒前に更新",
+  "ui.current_line.live_source_stable": "確定されたリプライク",
+  "ui.current_line.live_source_observed": "候補（観察されたリプライク）",
+  "ui.current_line.live_source_raw": "最新の raw OCR",
+  "ui.pipeline.agent.read_only_title_mode": "Agent は{mode}モード：自動クリックは無効です"
 }

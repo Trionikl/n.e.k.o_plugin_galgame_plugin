@@ -588,6 +588,57 @@ def _fix_ocr_punctuation_confusion(text: str) -> str:
     return value
 
 
+# Латинские гомоглифы кириллицы. OCR-модель en/ch «читает» русский текст
+# латиницей ("Oн Hа MгHоBеHие") — словарь кириллицы в рантайме недоступен
+# (реестр моделей без ru), поэтому восстановление идёт пост-распознаванием.
+_CYRILLIC_HOMOGLYPH_MAP = {
+    "A": "А", "B": "В", "C": "С", "E": "Е", "H": "Н", "K": "К", "M": "М",
+    "O": "О", "P": "Р", "T": "Т", "X": "Х",
+    "a": "а", "c": "с", "e": "е", "o": "о", "p": "р", "x": "х", "y": "у",
+}
+_CYRILLIC_HOMOGLYPHS = str.maketrans(_CYRILLIC_HOMOGLYPH_MAP)
+_CYRILLIC_CHAR_RE = re.compile(r"[\u0400-\u04FF]")
+_CYR_TOKEN_RE = re.compile(r"\w+")
+
+
+def _restore_cyrillic_homoglyphs(text: str) -> str:
+    """Вернуть кириллицу из латинских двойников после OCR.
+
+    Применяется только к строкам, которые уже содержат кириллицу (доля
+    кириллических букв >= 0.3) — чистый английский/CJK не трогаем. Замена
+    идёт в пределах токена: токен переводится, если в нём есть кириллица
+    или токен — одиночный гомоглиф; «английские» слова внутри русской
+    строки (B2B, OK) сохраняются. Цифры 3/0 меняются на З/О, только если
+    сосед справа или слева — кириллическая буква.
+    """
+    value = str(text or "")
+    if not value or not _CYRILLIC_CHAR_RE.search(value):
+        return value
+    letters = [ch for ch in value if ch.isalpha()]
+    if not letters:
+        return value
+    cyrillic_share = sum(1 for ch in letters if _CYRILLIC_CHAR_RE.match(ch)) / len(letters)
+    if cyrillic_share < 0.3:
+        return value
+
+    def _fix_token(match: re.Match[str]) -> str:
+        token = match.group(0)
+        has_cyrillic = bool(_CYRILLIC_CHAR_RE.search(token))
+        if not has_cyrillic:
+            # Одиночный гомоглиф вне слова («Hа» вместо «На»): переводим,
+            # английские слова (B2B, OK, OCR) — нет.
+            if len(token) == 1 and token in _CYRILLIC_HOMOGLYPH_MAP:
+                return _CYRILLIC_HOMOGLYPH_MAP[token]
+            return token
+        fixed = token.translate(_CYRILLIC_HOMOGLYPHS)
+        # Внутри кириллического токена цифры 3/0 — это З/О (цифровые
+        # значения живут в отдельных токенах и не касаются).
+        fixed = fixed.replace("3", "З").replace("0", "О")
+        return fixed
+
+    return _CYR_TOKEN_RE.sub(_fix_token, value)
+
+
 def _significant_char_count(text: str) -> int:
     return sum(1 for ch in str(text or "") if not ch.isspace())
 

@@ -72,7 +72,6 @@
       </header>
 
       <div class="status-strip" id="statusStrip">
-        <span class="status-strip-kicker" data-i18n="ui.plugin_status.kicker">N.E.K.O STATUS</span>
         <span id="summaryText" class="summary-pill status-strip-text" title="" data-i18n="ui.summary.waiting_refresh">Ожидание первого обновления</span>
       </div>
 
@@ -123,11 +122,23 @@
             </div>
             <p id="currentLineOverviewHint" class="result-note" data-i18n="ui.current_line.hint">识别到文字后，这里会区分刚读到的候选台词和已确认台词。</p>
             <div id="currentLineEffectiveText" class="current-line-effective" hidden></div>
-            <details id="observedLinesCollapse" class="observed-lines-collapse" hidden>
-              <summary class="observed-lines-summary" data-i18n="ui.current_line.observed">观察行</summary>
-              <div id="observedLinesContent" class="observed-lines-content"></div>
-            </details>
+            <div id="observedLinesCollapse" class="observed-lines-collapse collapse-wrap" aria-hidden="true">
+              <div class="collapse-wrap-inner">
+                <details open>
+                  <summary class="observed-lines-summary" data-i18n="ui.current_line.observed">观察行</summary>
+                  <div id="observedLinesContent" class="observed-lines-content"></div>
+                </details>
+              </div>
+            </div>
             <div id="currentLineOverviewGrid" class="current-line-grid"></div>
+            <aside id="currentLineLive" class="current-line-live" aria-label="Живая реплика — полный текст" data-i18n-aria-label="ui.current_line.live_label">
+              <div class="current-line-live-head">
+                <p class="list-kicker" data-i18n="ui.current_line.live_kicker">Живая реплика</p>
+                <span id="currentLineLiveTime" class="current-line-live-time" data-i18n="ui.current_line.live_waiting">Ожидание обновления</span>
+              </div>
+              <div id="currentLineLiveText" class="current-line-live-text"></div>
+              <p id="currentLineLiveSource" class="current-line-live-source"></p>
+            </aside>
           </section>
 
           <section id="suggestPanelSection" class="suggest-panel-section" hidden>
@@ -144,7 +155,8 @@
       </div>
 
       <!-- ========== 阶段 C: 高级设置 ========== -->
-      <div id="advancedSettings">
+      <div id="advancedSettings" class="collapse-wrap">
+        <div class="collapse-wrap-inner">
 
         <div class="advanced-guide-row">
           <button id="resetTutorialBtn" class="secondary" data-first-run-action="reset_tutorial" data-i18n="ui.first_run.action.reset_tutorial">重新打开设置引导</button>
@@ -552,8 +564,8 @@
         </section>
 
         <section class="advanced-hub-stack">
-          <details class="advanced-hub panel panel-full panel-scroll panel-scroll-wide dashboard-module plugin-status-hub" open>
-            <summary class="plugin-status-hub-summary" aria-expanded="true" data-label-collapse="隐藏" data-label-expand="展开">
+          <details class="advanced-hub panel panel-full panel-scroll panel-scroll-wide dashboard-module plugin-status-hub">
+            <summary class="plugin-status-hub-summary" aria-expanded="false" data-label-collapse="隐藏" data-label-expand="展开">
               <div class="plugin-status-hub-head">
                 <div>
                   <p class="plugin-status-hub-kicker" data-i18n="ui.plugin_status.kicker">N.E.K.O STATUS</p>
@@ -564,8 +576,8 @@
             </summary>
 
             <div class="plugin-status-hub-body">
-              <details class="plugin-status-section plugin-status-section-runtime" open aria-labelledby="pluginStatusRuntimeTitle">
-                <summary class="plugin-status-section-head" aria-expanded="true" data-label-collapse="收起" data-label-expand="展开">
+              <details class="plugin-status-section plugin-status-section-runtime" aria-labelledby="pluginStatusRuntimeTitle">
+                <summary class="plugin-status-section-head" aria-expanded="false" data-label-collapse="收起" data-label-expand="展开">
                   <div>
                     <p class="list-kicker" data-i18n="ui.plugin_status.runtime_group">运行状态</p>
                     <h3 id="pluginStatusRuntimeTitle" data-i18n="ui.dashboard.status">运行状态与快照</h3>
@@ -587,8 +599,8 @@
                 </div>
               </details>
 
-              <details class="plugin-status-section plugin-status-section-agent agent-panel" open aria-labelledby="pluginStatusAgentTitle">
-                <summary class="plugin-status-section-head" aria-expanded="true" data-label-collapse="收起" data-label-expand="展开">
+              <details class="plugin-status-section plugin-status-section-agent agent-panel" aria-labelledby="pluginStatusAgentTitle">
+                <summary class="plugin-status-section-head" aria-expanded="false" data-label-collapse="收起" data-label-expand="展开">
                   <div>
                     <p class="list-kicker" data-i18n="ui.plugin_status.agent_group">Agent</p>
                     <h3 id="pluginStatusAgentTitle" data-i18n="ui.dashboard.agent_panel">Agent</h3>
@@ -615,8 +627,8 @@
                 </div>
               </details>
 
-              <details class="plugin-status-section plugin-status-section-history" open aria-labelledby="pluginStatusHistoryTitle">
-                <summary class="plugin-status-section-head" aria-expanded="true" data-label-collapse="收起" data-label-expand="展开">
+              <details class="plugin-status-section plugin-status-section-history" aria-labelledby="pluginStatusHistoryTitle">
+                <summary class="plugin-status-section-head" aria-expanded="false" data-label-collapse="收起" data-label-expand="展开">
                   <div>
                     <p class="list-kicker" data-i18n="ui.plugin_status.history_group">历史记录</p>
                     <h3 id="pluginStatusHistoryTitle" data-i18n="ui.dashboard.history">历史记录</h3>
@@ -641,6 +653,7 @@
           </details>
         </section>
 
+        </div><!-- /collapse-wrap-inner -->
       </div><!-- /advancedSettings -->
 
       </div><!-- /.main-content -->

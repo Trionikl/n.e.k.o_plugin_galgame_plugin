@@ -2297,9 +2297,20 @@ function renderCurrentLineOverview(status = {}) {
   grid.innerHTML = rows.map((row) => `
     <article class="current-line-item${row.value ? '' : ' empty'}">
       <p class="list-kicker">${escapeHtml(row.label)}</p>
-      <p>${escapeHtml(row.value || row.empty)}</p>
+      ${row.value
+        ? `<p class="current-line-item-text">${escapeHtml(row.value)}</p><p class="current-line-clamp-mark" hidden>${escapeHtml(uiT('ui.current_line.full_text_right', 'Полный текст — справа, «Живая реплика»'))}</p>`
+        : `<div class="current-line-skeleton" aria-hidden="true"><span></span><span></span><span></span><p class="current-line-skeleton-label">${escapeHtml(row.empty)}</p></div>`}
     </article>
   `).join('');
+
+  // Маркер «полный текст справа»: показываем только если clamp действительно
+  // обрезал текст (сверка scrollHeight > clientHeight).
+  grid.querySelectorAll('.current-line-item-text').forEach((el) => {
+    const mark = el.parentElement.querySelector('.current-line-clamp-mark');
+    if (mark && el.scrollHeight > el.clientHeight + 1) {
+      mark.hidden = false;
+    }
+  });
 
   const effectiveEl = document.getElementById('currentLineEffectiveText');
   const observedCollapse = document.getElementById('observedLinesCollapse');
@@ -2322,14 +2333,65 @@ function renderCurrentLineOverview(status = {}) {
     if (hasObserved) { observedLines.push(observedText); }
     if (hasRaw) { observedLines.push(rawText); }
 
-    if (observedLines.length > 0 && displayStable) {
-      observedCollapse.hidden = false;
+    const visible = observedLines.length > 0 && Boolean(displayStable);
+    observedCollapse.classList.toggle('open', visible);
+    observedCollapse.setAttribute('aria-hidden', visible ? 'false' : 'true');
+    if (visible) {
       observedContent.innerHTML = observedLines.map((text) =>
         `<div class="observed-line-item">${escapeHtml(text)}</div>`
       ).join('');
-    } else {
-      observedCollapse.hidden = true;
     }
+  }
+
+  updateCurrentLineLive(displayStable, observedText, rawText);
+}
+
+// ===== Живая реплика (правая панель) =====
+// Полный текст raw/кандидата/подтверждённой реплики с подсветкой при обновлении
+// и счётчиком «обновлено N с назад». Левые карточки — clamp на 3 строки.
+const _liveLineState = { key: '', updatedTs: 0, timer: null };
+
+function updateCurrentLineLive(displayStable, observedText, rawText) {
+  const card = document.getElementById('currentLineLive');
+  const textEl = document.getElementById('currentLineLiveText');
+  const timeEl = document.getElementById('currentLineLiveTime');
+  const sourceEl = document.getElementById('currentLineLiveSource');
+  if (!card || !textEl || !timeEl) {
+    return;
+  }
+  const text = displayStable || observedText || rawText;
+  const source = displayStable
+    ? uiT('ui.current_line.live_source_stable', 'подтверждённая реплика')
+    : observedText
+      ? uiT('ui.current_line.live_source_observed', 'кандидат (наблюдаемая реплика)')
+      : uiT('ui.current_line.live_source_raw', 'последний raw OCR');
+  if (text) {
+    const key = `${displayStable ? 's' : ''}${observedText ? 'o' : ''}${rawText ? 'r' : ''}:${text}`;
+    if (key !== _liveLineState.key) {
+      _liveLineState.key = key;
+      _liveLineState.updatedTs = Date.now();
+      textEl.textContent = text;
+      if (sourceEl) { sourceEl.textContent = source; }
+      timeEl.textContent = uiT('ui.current_line.live_just_now', 'только что');
+      card.classList.remove('updated');
+      // Reflow, чтобы анимация перезапустилась при следующем обновлении.
+      void card.offsetWidth;
+      card.classList.add('updated');
+      if (_liveLineState.timer === null) {
+        _liveLineState.timer = setInterval(() => {
+          if (_liveLineState.updatedTs > 0) {
+            const elapsed = Math.floor((Date.now() - _liveLineState.updatedTs) / 1000);
+            timeEl.textContent = uiTf('ui.current_line.live_updated_ago', 'обновлено {seconds} с назад', { seconds: elapsed });
+          }
+        }, 1000);
+      }
+    }
+  } else {
+    _liveLineState.key = '';
+    _liveLineState.updatedTs = 0;
+    textEl.textContent = '';
+    if (sourceEl) { sourceEl.textContent = ''; }
+    timeEl.textContent = uiT('ui.current_line.live_waiting', 'Ожидание обновления');
   }
 }
 
@@ -2585,10 +2647,13 @@ function buildOcrPipelineSteps(status = {}) {
       meta: agentUserStatusLabel(status.agent_user_status, status.agent_user_status || ''),
     };
   } else if (status.agent_pause_kind === 'read_only' || status.agent_user_status === 'read_only') {
+    const readOnlyMode = status.mode || '';
     agentStep = {
       key: 'agent',
       state: 'info',
-      title: uiT('ui.pipeline.agent.read_only_title', 'Режим сопровождения'),
+      title: readOnlyMode && readOnlyMode !== 'choice_advisor'
+        ? uiTf('ui.pipeline.agent.read_only_title_mode', 'Агент в режиме {mode}: автоматические клики отключены', { mode: modeLabel(readOnlyMode, readOnlyMode) })
+        : uiT('ui.pipeline.agent.read_only_title', 'Режим сопровождения'),
       body: uiT('ui.pipeline.agent.read_only_body', 'Реплики и подсказки показываются, но автоматические клики отключены.'),
       meta: agentUserStatusLabel(status.agent_user_status, ''),
     };
@@ -2840,7 +2905,14 @@ function renderAgentUserNotice(status = {}) {
   const targetText = formatOcrTargetForUser(status);
   const mode = status.mode || '';
   const waitingInAutoMode = userStatus === 'read_only' && mode === 'choice_advisor';
-  const displayLabel = waitingInAutoMode ? uiT('ui.agent.waiting_actionable_status', 'Ожидание состояния, доступного для действия') : label;
+  const readOnlyModeAware = userStatus === 'read_only' && mode && mode !== 'choice_advisor';
+  const displayLabel = waitingInAutoMode
+    ? uiT('ui.agent.waiting_actionable_status', 'Ожидание состояния, доступного для действия')
+    : readOnlyModeAware
+      // Подпись режима — из status.mode: read_only возникает во всех
+      // не-actuating режимах, поэтому «Режим чтения» противоречил статус-строке.
+      ? uiTf('ui.pipeline.agent.read_only_title_mode', 'Агент в режиме {mode}: автоматические клики отключены', { mode: modeLabel(mode, mode) })
+      : label;
   const displayPauseMessage = waitingInAutoMode && !status.agent_pause_message
     ? uiT('ui.agent.notice.waiting_actionable', 'Автопродвижение включено и ожидает, пока игровая сессия, OCR-реплика или целевое окно станут доступными для действия.')
     : status.agent_pause_message;
@@ -4305,6 +4377,15 @@ function setSummaryText(node, text) {
   node.title = value;
 }
 
+function applyModeVisibility(mode) {
+  const hero = document.querySelector('.hero');
+  if (!hero) {
+    return;
+  }
+  hero.classList.toggle('mode-auto', mode === 'choice_advisor');
+  hero.classList.toggle('mode-narrator', mode === 'narrator');
+}
+
 function updateModeSwitchControl(currentMode, { ready = true } = {}) {
   const modeSwitchEl = document.getElementById('modeSwitch');
   if (!modeSwitchEl) {
@@ -4329,6 +4410,9 @@ function updateModeSwitchControl(currentMode, { ready = true } = {}) {
     modeSwitchEl.style.setProperty('--indicator-left', `${br.left - sr.left}px`);
     modeSwitchEl.style.setProperty('--indicator-width', `${br.width}px`);
   }
+  // Единая точка видимости переключателей (TTS/скорость) по режиму:
+  // и renderStatus, и ручной клик по mode-btn проходят через updateModeSwitchControl.
+  applyModeVisibility(currentMode);
 }
 
 let _modeSwitchResizeObserver = null;
@@ -4404,7 +4488,6 @@ function renderStatus(status) {
   document.querySelectorAll('#speedSwitch .speed-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.speed === currentSpeed);
   });
-  document.querySelector('.hero').classList.toggle('mode-auto', currentMode === 'choice_advisor');
   syncSettingsValue('readerModeSelect', status.reader_mode || 'auto');
   const ocrPollIntervalInput = document.getElementById('ocrPollIntervalInput');
   if (ocrPollIntervalInput && !shouldPreserveSettingsControls()) {

@@ -200,17 +200,8 @@ h1 {
   display: flex;
   align-items: baseline;
   gap: 10px;
-  margin: 0 0 18px;
+  margin: 0 0 16px;
   min-width: 0;
-}
-
-.status-strip-kicker {
-  flex: 0 0 auto;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--muted);
 }
 
 .status-strip-text {
@@ -227,7 +218,7 @@ h1 {
 .first-run-guide,
 .current-line-overview,
 .ocr-pipeline-panel {
-  margin-bottom: 18px;
+  margin-bottom: 16px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--paper);
@@ -308,6 +299,8 @@ h1 {
   gap: 10px;
   flex-wrap: wrap;
   justify-content: flex-end;
+  /* Запас под строку кнопок: смена набора действий не двигает layout. */
+  min-height: 34px;
 }
 
 .first-run-guide {
@@ -643,9 +636,13 @@ h1 {
   color: rgba(27, 109, 138, 0.78);
 }
 
-.play-assist-hub .current-line-item p:last-child {
+.play-assist-hub .current-line-item .current-line-item-text {
   margin: 0;
   color: var(--ink);
+}
+
+.play-assist-hub .current-line-item .current-line-skeleton-label {
+  color: var(--muted);
 }
 
 .play-assist-hub .suggest-panel-section {
@@ -715,13 +712,12 @@ h1 {
 .current-line-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
   gap: 12px;
 }
 
 .current-line-item {
   min-height: 116px;
-  max-height: 180px;
-  overflow: auto;
   padding: 14px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -739,12 +735,70 @@ h1 {
   background: rgba(31, 42, 51, 0.04);
 }
 
-.current-line-item p:last-child {
+/* Текст карточек — ровно 3 строки (clamp): высота не скачет при смене длины
+   реплики, полный текст доступен в правой карточке «Живая реплика». */
+.current-line-item .current-line-item-text {
   line-height: 1.55;
   overflow-wrap: anywhere;
   word-break: break-word;
   white-space: pre-wrap;
   font-size: var(--galgame-line-font-size);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: calc(var(--galgame-line-font-size) * 1.55 * 3);
+}
+
+/* Скелетон пустого состояния: 3 полосы-заглушки той же высоты, что и clamp —
+   блок не проседает, пока raw/observed/stable ещё нет. */
+.current-line-skeleton {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  min-height: calc(var(--galgame-line-font-size) * 1.55 * 3 + 8px);
+}
+
+.current-line-skeleton span {
+  display: block;
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(31, 42, 51, 0.07) 25%, rgba(64, 197, 241, 0.16) 50%, rgba(31, 42, 51, 0.07) 75%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+.current-line-skeleton span:nth-child(2) {
+  width: 82%;
+}
+
+.current-line-skeleton span:nth-child(3) {
+  width: 56%;
+}
+
+.current-line-skeleton-label {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+@keyframes skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* Маркер «полный текст справа» на карточках, где сработал clamp. */
+.current-line-clamp-mark {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--muted);
+  opacity: 0.85;
 }
 
 .ocr-pipeline-panel {
@@ -1113,7 +1167,7 @@ details[open]:not(.panel-fullscreen) > :not(summary) {
 
 .settings-module > summary::after,
 .dashboard-module > summary::after {
-  content: "展开";
+  content: "Развернуть";
   flex: 0 0 auto;
   padding: 5px 10px;
   border-radius: 999px;
@@ -1125,7 +1179,7 @@ details[open]:not(.panel-fullscreen) > :not(summary) {
 
 .settings-module[open] > summary::after,
 .dashboard-module[open] > summary::after {
-  content: "收起";
+  content: "Свернуть";
 }
 
 .settings-module > summary span,
@@ -1827,11 +1881,15 @@ button[disabled] {
 .status-chip {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   padding: 6px 10px;
   border-radius: 999px;
   background: rgba(31, 42, 51, 0.07);
   color: var(--ink);
   font-size: 12px;
+  /* Минимальная ширина: смена статуса не двигает соседние элементы. */
+  min-width: 72px;
+  font-variant-numeric: tabular-nums;
 }
 
 .status-chip.active {
@@ -3151,7 +3209,7 @@ details.panel-scroll-wide[open] {
 }
 
 .status-debug-panel > summary::after {
-  content: "展开";
+  content: "Развернуть";
   flex: 0 0 auto;
   padding: 4px 9px;
   border-radius: 999px;
@@ -3164,7 +3222,7 @@ details.panel-scroll-wide[open] {
 }
 
 .status-debug-panel[open] > summary::after {
-  content: "收起";
+  content: "Свернуть";
 }
 
 #snapshotGrid.scroll-region {
@@ -3288,6 +3346,16 @@ details.panel-scroll-wide[open] {
   max-width: 100%;
 }
 
+/* Только hint «Текущей реплики»: резерв 2 строки, чтобы блок не дёргался
+   при смене подсказки. Другие .result-note (диагностика) clamp не получают. */
+#currentLineOverviewHint {
+  min-height: calc(13px * 1.5 * 2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .reply-box {
   flex: 0 0 auto;
   margin-top: 18px;
@@ -3302,6 +3370,7 @@ details.panel-scroll-wide[open] {
   padding-right: 6px;
   white-space: pre-wrap;
   word-break: break-word;
+  scrollbar-gutter: stable;
 }
 
 .reply-box h3 {
@@ -3365,6 +3434,11 @@ details.panel-scroll-wide[open] {
   font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+  /* Одна строка: кикеры не «переливаются» и не двигают layout при обновлении. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
 }
 
 .empty-state {
@@ -3831,6 +3905,12 @@ body:not(.onboarding-active) #onboardingView {
   display: flex;
 }
 
+/* TTS-свитч — только в режиме narrator (единственный режим, где канал озвучки
+   управляется пользователем). Единая точка видимости — JS applyModeVisibility. */
+.hero.mode-narrator .tts-pipeline-switch {
+  display: flex;
+}
+
 /* ========== Diagnosis compact ========== */
 
 .primary-diagnosis.compact #primaryDiagnosisBody,
@@ -3850,6 +3930,100 @@ body:not(.onboarding-active) #onboardingView {
   white-space: pre-wrap;
   word-break: break-word;
   transition: opacity 0.15s ease;
+  /* Clamp 3 строки + min-height 3 строки: высота блока фиксирована,
+     полный текст — в карточке «Живая реплика». */
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: calc(var(--galgame-line-font-size) * 1.65 * 3);
+  scrollbar-gutter: stable;
+}
+
+/* ===== Карточка «Живая реплика» (правая панель) ===== */
+
+.current-line-live {
+  padding: 14px 16px;
+  border: 1px solid rgba(64, 197, 241, 0.18);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.92);
+  scrollbar-color: var(--brand) rgba(64, 197, 241, 0.14);
+  transition: border-color 0.35s ease, box-shadow 0.35s ease;
+}
+
+.current-line-live-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.current-line-live-head .list-kicker {
+  margin-bottom: 0;
+}
+
+.current-line-live-time {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.current-line-live-text {
+  max-height: 220px;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--brand) rgba(64, 197, 241, 0.14);
+  padding-right: 4px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: var(--galgame-line-font-size);
+  line-height: 1.65;
+  color: var(--ink);
+}
+
+.current-line-live-source {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* Подсветка рамки на обновление (один проход анимации). */
+.current-line-live.updated {
+  animation: live-line-pulse 1.6s ease-out 1;
+}
+
+@keyframes live-line-pulse {
+  0% {
+    border-color: rgba(64, 197, 241, 0.85);
+    box-shadow: 0 0 0 3px rgba(64, 197, 241, 0.18);
+  }
+  100% {
+    border-color: rgba(64, 197, 241, 0.18);
+    box-shadow: 0 0 0 0 rgba(64, 197, 241, 0);
+  }
+}
+
+/* ===== Раскрытия с анимацией (grid 0fr -> 1fr) =====
+   Вместо hidden/display:none: содержимое анимируется высотой,
+   а сам блок всегда занимает место по layout-состоянию. */
+.collapse-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 200ms ease;
+}
+
+.collapse-wrap.open {
+  grid-template-rows: 1fr;
+}
+
+.collapse-wrap > * {
+  overflow: hidden;
+  min-height: 0;
 }
 
 /* ========== Current line UI prefs ========== */
@@ -3893,6 +4067,9 @@ body:not(.onboarding-active) #onboardingView {
 
 .observed-lines-collapse {
   margin-top: 8px;
+}
+
+.observed-lines-collapse .collapse-wrap-inner {
   border-top: 1px dashed var(--line);
   padding-top: 8px;
 }
@@ -3914,7 +4091,7 @@ body:not(.onboarding-active) #onboardingView {
   transition: transform 0.15s ease;
 }
 
-.observed-lines-collapse[open] summary::before {
+.observed-lines-collapse details[open] summary::before {
   transform: rotate(90deg);
 }
 
@@ -3942,7 +4119,7 @@ body:not(.onboarding-active) #onboardingView {
 /* ========== Suggest panel in main view ========== */
 
 .suggest-panel-section {
-  margin-bottom: 18px;
+  margin-bottom: 16px;
   padding: 18px 20px;
   border: 1px solid var(--line);
   border-radius: 18px;
@@ -3977,18 +4154,10 @@ body:not(.onboarding-active) #onboardingView {
   margin-bottom: 12px;
 }
 
-#advancedSettings {
-  display: none;
-}
-
-#advancedSettings.open {
-  display: block;
-  animation: fadeIn 0.15s ease;
-}
-
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
+/* Раскрытие «Расширенных настроек»: grid 0fr -> 1fr, без display:none. */
+#advancedSettings > * {
+  overflow: hidden;
+  min-height: 0;
 }
 
 /* ========== Responsive ========== */
@@ -4180,7 +4349,7 @@ body:not(.onboarding-active) #onboardingView {
   }
 }
 
-/* ===== 依赖安装卡片网格 ===== */
+/* ===== Сетка карточек установки зависимостей ===== */
 
 .install-card-grid {
   display: grid;
@@ -4504,7 +4673,7 @@ body:not(.onboarding-active) #onboardingView {
 .hero-controls { flex-wrap: wrap; max-width: 100%; }
 .hero-actions { flex-wrap: wrap; justify-content: flex-end; }
 .tts-pipeline-switch {
-  display: flex;
+  display: none;
   gap: 4px;
   padding: 5px;
   border: 1px solid rgba(64, 197, 241, 0.16);

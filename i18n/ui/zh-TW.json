@@ -1251,5 +1251,15 @@
   "ui.mode_label.narrator": "旁白模式",
   "ui.tts.pipeline.agent": "透過 Agent",
   "ui.tts.pipeline.direct": "直出",
-  "ui.tts.pipeline.off": "關閉"
+  "ui.tts.pipeline.off": "關閉",
+  "ui.current_line.full_text_right": "完整文字見右側「即時台詞」",
+  "ui.current_line.live_label": "即時台詞 — 完整文字",
+  "ui.current_line.live_kicker": "即時台詞",
+  "ui.current_line.live_waiting": "等待更新",
+  "ui.current_line.live_just_now": "剛剛",
+  "ui.current_line.live_updated_ago": "{seconds} 秒前更新",
+  "ui.current_line.live_source_stable": "已確認台詞",
+  "ui.current_line.live_source_observed": "候選（觀察到的台詞）",
+  "ui.current_line.live_source_raw": "最新 raw OCR",
+  "ui.pipeline.agent.read_only_title_mode": "Agent 處於{mode}模式：自動點擊已關閉"
 }

@@ -1251,5 +1251,15 @@
   "ui.const.smart": "Smart",
   "ui.const.bridge_sdk_level": "Bridge SDK 级别",
   "ui.const.weaker_than_bridge_sdk": "弱于 Bridge SDK",
-  "ui.const.no_visible_choices": "没有可见选项"
+  "ui.const.no_visible_choices": "没有可见选项",
+  "ui.current_line.full_text_right": "完整文本见右侧「实时台词」",
+  "ui.current_line.live_label": "实时台词 — 完整文本",
+  "ui.current_line.live_kicker": "实时台词",
+  "ui.current_line.live_waiting": "等待更新",
+  "ui.current_line.live_just_now": "刚刚",
+  "ui.current_line.live_updated_ago": "{seconds} 秒前更新",
+  "ui.current_line.live_source_stable": "已确认台词",
+  "ui.current_line.live_source_observed": "候选（观察到的台词）",
+  "ui.current_line.live_source_raw": "最新 raw OCR",
+  "ui.pipeline.agent.read_only_title_mode": "Agent 处于{mode}模式：自动点击已关闭"
 }

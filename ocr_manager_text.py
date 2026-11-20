@@ -87,6 +87,7 @@ from .ocr_runtime_types import (
     _normalize_window_title,
     _ocr_stability_key,
     _ocr_stability_keys_match,
+    _restore_cyrillic_homoglyphs,
     _prefer_ocr_stability_text,
     _rapidocr_runtime_cache_key,
     _StableOcrTextState,
@@ -906,6 +907,9 @@ class TextMixin:
         )
         cleaned_text = _clean_ocr_dialogue_text(content_text)
         cleaned_text = _fix_ocr_punctuation_confusion(cleaned_text)
+        # Кириллица: OCR-модель (en/ch) отдаёт латинские гомоглифы —
+        # восстанавливаем её, пока строка ещё свежая, до stability-ключей.
+        cleaned_text = _restore_cyrillic_homoglyphs(cleaned_text)
         return content_text, cleaned_text
 
 
