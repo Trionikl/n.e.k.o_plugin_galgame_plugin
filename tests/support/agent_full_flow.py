@@ -134,15 +134,21 @@ class _FakeHostAdapter:
 
 
 class _FakeLLMGateway:
-    def __init__(self, *, suggest_payload: dict[str, object] | None = None, reply_payload: dict[str, object] | None = None, summarize_payload: dict[str, object] | None = None, delay: float = 0.0, summary_delay: float = 0.0) -> None:
+    def __init__(self, *, suggest_payload: dict[str, object] | None = None, reply_payload: dict[str, object] | None = None, summarize_payload: dict[str, object] | None = None, narrate_payload: dict[str, object] | None = None, delay: float = 0.0, summary_delay: float = 0.0) -> None:
         self.suggest_payload = suggest_payload or {"degraded": True, "choices": [], "diagnostic": "no llm"}
         self.reply_payload = reply_payload or {"degraded": True, "reply": "fallback", "diagnostic": "no llm"}
         self.summarize_payload = summarize_payload or {"degraded": True, "summary": "", "diagnostic": "no llm"}
+        # По умолчанию LLM «не видит чистых реплик» (пустая наррация) — как бы
+        # настоящий LLM отфильтровал чистый UI-шум. Так лишняя push-реплика
+        # "narration" не появляется в тестах, которые про суммаризацию сцены,
+        # а не про нарратор. Тесты нарратора явно прокидывают непустую narration.
+        self.narrate_payload = narrate_payload or {"narration": "", "degraded": True}
         self.delay = delay
         self.summary_delay = summary_delay
         self.suggest_calls: list[dict[str, object]] = []
         self.reply_calls: list[dict[str, object]] = []
         self.summarize_calls: list[dict[str, object]] = []
+        self.narrate_calls: list[dict[str, object]] = []
 
     async def suggest_choice(self, context: dict[str, object]):
         self.suggest_calls.append(dict(context))
@@ -161,6 +167,10 @@ class _FakeLLMGateway:
         if self.summary_delay:
             await asyncio.sleep(self.summary_delay)
         return dict(self.summarize_payload)
+
+    async def narrate_line(self, context: dict[str, object]):
+        self.narrate_calls.append(dict(context))
+        return dict(self.narrate_payload)
 
 
 class _BlockingSummaryGateway(_FakeLLMGateway):

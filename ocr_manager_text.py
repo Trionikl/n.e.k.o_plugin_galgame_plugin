@@ -68,6 +68,9 @@ from .ocr_bridge_writer import (
 from .ocr_rapidocr_backend import (
     RapidOcrBackend,
 )
+from .ocr_winocr_backend import (
+    WinOcrBackend,
+)
 from .ocr_runtime_types import (
     _aihong_choice_boxes,
     _aihong_choices_region_source_height,
@@ -696,6 +699,36 @@ class TextMixin:
             close()
 
 
+    def _winocr_lang_key(self) -> str:
+        return str(
+            getattr(self._config, "ocr_reader_winocr_lang", "auto") or "auto"
+        ).strip().lower()
+
+    def _winocr_backend_for_config(self) -> WinOcrBackend:
+        lang = self._winocr_lang_key()
+        cached = getattr(self, "_winocr_backend_cache", None)
+        cached_lang = getattr(self, "_winocr_backend_cache_lang", None)
+        if cached is not None and cached_lang == lang:
+            return cached
+        backend = WinOcrBackend(
+            lang=lang,
+            logger=getattr(self, "_logger", None),
+        )
+        self._winocr_backend_cache = backend
+        self._winocr_backend_cache_lang = lang
+        return backend
+
+    def _release_winocr_backend(self) -> None:
+        backend = getattr(self, "_winocr_backend_cache", None)
+        self._winocr_backend_cache = None
+        self._winocr_backend_cache_lang = None
+        if backend is None:
+            return
+        close = getattr(backend, "close", None)
+        if callable(close):
+            close()
+
+
     def _line_changed_repeat_threshold(self) -> int:
         if self._advance_speed == ADVANCE_SPEED_FAST:
             return 1
@@ -1235,6 +1268,24 @@ class TextMixin:
         )
 
 
+    def _winocr_descriptor(self) -> OcrBackendDescriptor:
+        backend = self._winocr_backend_for_config()
+        available = False
+        try:
+            is_available = getattr(backend, "is_available", None)
+            available = bool(is_available()) if callable(is_available) else False
+        except Exception:
+            available = False
+        return OcrBackendDescriptor(
+            kind="winocr",
+            backend=backend,
+            path="",
+            model=f"winrt-ocr/{self._winocr_lang_key()}",
+            detail="selected_primary" if available else "winocr_unavailable",
+            available=available,
+        )
+
+
     def _extract_text_from_image(
         self,
         image: Any,
@@ -1332,6 +1383,20 @@ class TextMixin:
         now: float,
         image: Any | None = None,
     ) -> tuple[ScreenClassification, bool]:
+        # «Быстро»: если хэш кадра не изменился с прошлого тика, повторно
+        # классификацию не выполняем — возвращаем закешированную сцену и
+        # гарантированно не эмитим дублирующее событие (эммит уже был сделан
+        # на кадре, который этот хэш создал).
+        frame_key = str(getattr(extraction, "capture_image_hash", "") or "")
+        if (
+            frame_key
+            and frame_key == self._scene_class_cache_key
+            and self._scene_class_cache is not None
+        ):
+            self._log_debug(
+                "scene classification skipped: frame hash unchanged (fast mode)"
+            )
+            return self._scene_class_cache, False
         vision_image = (
             image
             if image is not None
@@ -1365,6 +1430,9 @@ class TextMixin:
                 vision_classification,
                 now=now,
             )
+            if frame_key:
+                self._scene_class_cache_key = frame_key
+                self._scene_class_cache = vision_classification
             return vision_classification, emitted
 
         classification = classify_screen_from_ocr(
@@ -1401,6 +1469,9 @@ class TextMixin:
             classification,
             now=now,
         )
+        if frame_key:
+            self._scene_class_cache_key = frame_key
+            self._scene_class_cache = classification
         return classification, emitted
 
 

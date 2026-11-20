@@ -265,6 +265,7 @@ class RuntimeMixin:
             str(config.ocr_reader_backend_selection or "").strip().lower(),
             str(config.ocr_reader_install_target_dir or "").strip(),
             str(config.ocr_reader_languages or "").strip().lower(),
+            str(getattr(config, "ocr_reader_winocr_lang", "auto") or "auto").strip().lower(),
             str(bool(config.rapidocr_enabled)),
             str(bool(getattr(config, "rapidocr_auto_detect_lang", False))),
             *_rapidocr_runtime_cache_key(
@@ -298,14 +299,29 @@ class RuntimeMixin:
             rapidocr_inspection,
             enabled=bool(self._config.rapidocr_enabled),
         )
+        winocr = self._winocr_descriptor()
         plan = SelectedOcrBackendPlan(
             selection=selection,
             rapidocr_inspection=rapidocr_inspection,
         )
 
-        if rapidocr.available:
-            rapidocr.detail = "selected_primary"
-        plan.primary = rapidocr
+        if selection == "winocr":
+            primary, fallback = winocr, rapidocr
+        elif selection == "rapidocr":
+            primary, fallback = rapidocr, winocr
+        else:
+            # auto: отдаём приоритет системному Windows Media OCR (нулевая
+            # нагрузка на CPU через WinRT), RapidOCR — фолбэк.
+            if winocr.available:
+                primary, fallback = winocr, rapidocr
+            else:
+                primary, fallback = rapidocr, winocr
+        if primary.available:
+            primary.detail = "selected_primary"
+        if fallback.available and fallback is not primary:
+            fallback.detail = "selected_fallback"
+        plan.primary = primary
+        plan.fallback = fallback
         self._backend_plan_cache_key = cache_key
         self._backend_plan_cache_at = now
         self._backend_plan_cache = plan

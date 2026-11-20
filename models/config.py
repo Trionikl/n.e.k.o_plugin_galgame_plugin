@@ -141,6 +141,8 @@ class GalgameOcrReaderConfig:
     ocr_reader_no_text_takeover_after_seconds: float = 30.0
     ocr_reader_background_scene_change_distance: int = 28
     ocr_reader_languages: str = "chi_sim+jpn+eng"
+    # Язык системного Windows Media OCR (winocr): "auto" | "ru" | "en".
+    ocr_reader_winocr_lang: str = "auto"
     ocr_reader_left_inset_ratio: float = DEFAULT_OCR_CAPTURE_LEFT_INSET_RATIO
     ocr_reader_right_inset_ratio: float = DEFAULT_OCR_CAPTURE_RIGHT_INSET_RATIO
     ocr_reader_top_ratio: float = DEFAULT_OCR_CAPTURE_TOP_RATIO
@@ -286,6 +288,7 @@ class GalgameConfig:
         "ocr_reader_no_text_takeover_after_seconds": ("ocr_reader", "ocr_reader_no_text_takeover_after_seconds"),
         "ocr_reader_background_scene_change_distance": ("ocr_reader", "ocr_reader_background_scene_change_distance"),
         "ocr_reader_languages": ("ocr_reader", "ocr_reader_languages"),
+        "ocr_reader_winocr_lang": ("ocr_reader", "ocr_reader_winocr_lang"),
         "ocr_reader_left_inset_ratio": ("ocr_reader", "ocr_reader_left_inset_ratio"),
         "ocr_reader_right_inset_ratio": ("ocr_reader", "ocr_reader_right_inset_ratio"),
         "ocr_reader_top_ratio": ("ocr_reader", "ocr_reader_top_ratio"),

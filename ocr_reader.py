@@ -165,6 +165,9 @@ from .ocr_manager_text import DialoguePipeline, TextMixin
 from .ocr_rapidocr_backend import (
     RapidOcrBackend,
 )
+from .ocr_winocr_backend import (
+    WinOcrBackend,
+)
 from .ocr_runtime_types import (
     _FOREGROUND_ADVANCE_STABLE_GRACE_SECONDS,
     _KEYBOARD_ADVANCE_VK_CODES,
@@ -399,6 +402,8 @@ class OcrReaderManager(
         self._capture_backend_detail = ""
         self._rapidocr_backend_cache_key: tuple[str, str, str, str, str, bool] | None = None
         self._rapidocr_backend_cache: RapidOcrBackend | None = None
+        self._winocr_backend_cache: WinOcrBackend | None = None
+        self._winocr_backend_cache_lang: str | None = None
         self._ocr_lang_detector = _OcrLangDetector()
         self._ocr_lang_cooldown_seconds = 60.0
         self.vision_classifier = None
@@ -417,6 +422,10 @@ class OcrReaderManager(
         self._backend_plan_cache_key: tuple[str, ...] | None = None
         self._backend_plan_cache_at = 0.0
         self._backend_plan_cache: SelectedOcrBackendPlan | None = None
+        # «Быстро»: кэш последней классификации сцены по хэшу кадра.
+        # Если кроп не изменился, не повторяем тяжёлую переклассификацию.
+        self._scene_class_cache_key: str = ""
+        self._scene_class_cache: ScreenClassification | None = None
         self._capture_worker_lock = threading.Lock()
         self._capture_executor: ThreadPoolExecutor | None = ThreadPoolExecutor(
             max_workers=1,
@@ -573,6 +582,10 @@ class OcrReaderManager(
             self._release_rapidocr_backend()
         except Exception as exc:
             self._log_warning("ocr_reader rapidocr backend release failed: {}", exc)
+        try:
+            self._release_winocr_backend()
+        except Exception as exc:
+            self._log_warning("ocr_reader winocr backend release failed: {}", exc)
         # 引用先摘掉再 close：close 失败也不能把一个已经宣告释放的 classifier
         # 继续挂在 self 上。getattr 兜底与本文件对 _logger 的取法一致——收尾
         # 路径不该假设自己被构造完整。
@@ -648,6 +661,7 @@ class OcrReaderManager(
             self._backend_plan_cache_at = 0.0
             self._backend_plan_cache = None
             self._release_rapidocr_backend()
+            self._release_winocr_backend()
             self._ocr_lang_detector.reset(clear_switch_time=True)
         elif old_auto_detect_lang != bool(getattr(config, "rapidocr_auto_detect_lang", False)):
             self._ocr_lang_detector.reset(clear_switch_time=True)

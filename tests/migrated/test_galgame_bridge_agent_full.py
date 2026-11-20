@@ -4084,8 +4084,8 @@ async def test_game_llm_agent_set_standby_interrupts_awaiting_bridge_without_hos
     ("mode", "expected_kinds"),
     [
         ("silent", []),
-        ("companion", ["choice_reason", "scene_delta"]),
-        ("choice_advisor", ["choice_reason", "scene_delta"]),
+        ("companion", ["choice_reason", "scene_delta", "narration"]),
+        ("choice_advisor", ["choice_reason", "scene_delta", "narration"]),
     ],
 )
 async def test_game_llm_agent_mode_controls_push_types(
@@ -4096,7 +4096,13 @@ async def test_game_llm_agent_mode_controls_push_types(
     plugin_dir, bridge_root = _make_plugin_dirs(tmp_path)
     ctx = _Ctx(plugin_dir, _make_effective_config(bridge_root))
     plugin = GalgameBridgePlugin(ctx)
-    fake_gateway = _FakeLLMGateway()
+    # Тест намеренно проверяет нарратора: фейковый LLM-гейтвей отдаёт непустую
+    # наррацию, чтобы в companion/choice_advisor уходил push вида "narration".
+    # silent остаётся пустым: сцена (и наррация) не доставляются вне
+    # companion/choice_advisor (gate mode_allows_scene_push).
+    fake_gateway = _FakeLLMGateway(
+        narrate_payload={"narration": "Первая реплика", "degraded": False}
+    )
     fake_host = _FakeHostAdapter()
     agent = GameLLMAgent(
         plugin=plugin,

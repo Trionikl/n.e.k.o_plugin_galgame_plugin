@@ -470,11 +470,38 @@ class GalgameLLMBackend:
             return [
                 {
                     "role": "system",
-                    "content": "You are a faithful Galgame dialogue narrator. Output a JSON object with a single key 'narration' containing the literal dialogue text, exactly as given, without commentary, markdown, or summary.",
+                    "content": (
+                        "You are a Galgame dialogue TTS narrator. You receive raw OCR text "
+                        "captured from a visual-novel dialogue box. Your job is to produce a "
+                        "single line of CLEAN, SPEECH-READY dialogue for a text-to-speech "
+                        "engine.\n\n"
+                        "Rules:\n"
+                        "1. DROP UI and system noise entirely. Never narrate menu buttons or "
+                        "static chrome such as: Save, Load, Config, Settings, Auto, Skip, "
+                        "History/Log, Backlog, Continue, Start, Volume, Name, dialogue-number "
+                        "indicators, progress bars, watermark, or any short isolated "
+                        "one/two-word button label that is clearly a UI element rather than a "
+                        "character's speech.\n"
+                        "2. Keep ONLY the actual spoken dialogue of the character(s). If the "
+                        "input contains both a UI line and a real dialogue line, return only "
+                        "the dialogue line.\n"
+                        "3. If the dialogue is in ENGLISH (or any non-Russian language), "
+                        "translate it into natural, lively, colloquial Russian that a "
+                        "character would actually say. Keep tone, emotion and meaning. Do not "
+                        "add a speaker name, commentary, quotation marks, markdown or "
+                        "parentheses.\n"
+                        "4. If the dialogue is already in Russian, return it verbatim (trim "
+                        "leading/trailing whitespace and stray brackets), do not paraphrase.\n"
+                        "5. If there is no real dialogue at all (only UI noise or empty "
+                        "input), return an empty string for 'narration'.\n\n"
+                        "Output MUST be a JSON object with a single key \"narration\" whose "
+                        "value is the clean, speech-ready string (possibly empty). No markdown, "
+                        "no code fences, no extra keys."
+                    ),
                 },
                 {
                     "role": "user",
-                    "content": f"Please format and narrate these lines verbatim:\n{joined}",
+                    "content": f"Raw OCR dialogue box text:\n{joined}",
                 },
             ]
         result = build_prompt_messages_with_metadata(operation, context, self._config)

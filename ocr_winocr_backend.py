@@ -1,0 +1,208 @@
+from __future__ import annotations
+
+import logging
+import re
+import sys
+import threading
+import time
+from typing import Any
+
+from .ocr_runtime_types import OcrTextBox
+
+__all__ = ["WinOcrBackend"]
+
+# Loguru-style ({}) логгер рантайма N.E.K.O; fallback на стандартный logging,
+# если бэкенд создан без логгера (тестовые сценарии).
+_MODULE_LOGGER = logging.getLogger("galgame_plugin.winocr")
+
+# Скриптовые детекторы для автопереключения языка (ru/en).
+_CYRILLIC_CHAR_RE = re.compile(r"[А-Яа-яЁё]")
+_LATIN_CHAR_RE = re.compile(r"[A-Za-z]")
+
+# Минимальное число букв скрипта, необходимое для уверенного переключения.
+_LANG_DETECT_MIN_EVIDENCE = 3
+
+
+def _to_bgr_array(image: Any) -> Any:
+    """Нормализует входное изображение в BGR-massiv OpenCV.
+
+    Capture-бэкенды возвращают уже вырезанную ROI-область диалога (PIL RGB).
+    ``winocr.recognize_cv2_sync`` внутри делает ``BGR -> RGBA``, поэтому сюда
+    обязательно подаётся именно BGR.
+    """
+    import numpy as np
+
+    from PIL import Image
+
+    if isinstance(image, Image.Image):
+        rgb = np.asarray(image.convert("RGB"))
+        import cv2
+
+        return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+    if isinstance(image, np.ndarray):
+        # cv2-захват уже отдаёт BGR; не трогаем порядок каналов.
+        return image
+    return np.asarray(image)
+
+
+class WinOcrBackend:
+    """OCR-провайдер на системном Windows Media OCR (``winocr``).
+
+    Использует WinRT OCR-движок ОС (языковые пакеты ru-RU / en-US), что снимает
+    нагрузку с CPU по сравнению с RapidOCR ONNX. На вход подаётся строго
+    вырезанная область диалогового окна (Crop ROI по профилю калибровки).
+    """
+
+    _VALID_EXPLICIT_LANGS = {"ru", "en"}
+
+    def __init__(self, *, lang: str = "auto", logger: Any | None = None) -> None:
+        self._lang_mode = self._normalize_lang(str(lang or "auto"))
+        self._auto_lang = "ru"
+        self._auto_detect_streak = 0
+        self._logger = logger
+        self._lang_lock = threading.Lock()
+        self._closed = False
+
+    @staticmethod
+    def _normalize_lang(raw: str) -> str:
+        value = str(raw or "auto").strip().lower()
+        if value in {"ru", "ru-ru", "russian"}:
+            return "ru"
+        if value in {"en", "en-us", "en-gb", "english"}:
+            return "en"
+        return "auto"
+
+    def is_available(self) -> bool:
+        if sys.platform != "win32":
+            return False
+        try:
+            import winocr  # noqa: F401
+            import cv2  # noqa: F401
+            import numpy  # noqa: F401
+        except Exception:
+            return False
+        return True
+
+    def set_language(self, lang: str) -> None:
+        """Явное переключение языка из конфигурации (ru / en / auto)."""
+        normalized = self._normalize_lang(lang)
+        with self._lang_lock:
+            self._lang_mode = normalized
+            self._auto_detect_streak = 0
+
+    def _resolve_lang(self) -> str:
+        if self._lang_mode in self._VALID_EXPLICIT_LANGS:
+            return self._lang_mode
+        return self._auto_lang
+
+    def _log_timing(self, message: str, *args: Any) -> None:
+        logger = self._logger if self._logger is not None else _MODULE_LOGGER
+        if logger is None:
+            return
+        try:
+            logger.info(message, *args)
+        except Exception:
+            # Несоответствие формата логгера не должно ронять OCR-пайплайн.
+            try:
+                logger.info(str(message.format(*args) if args else message))
+            except Exception:
+                pass
+
+    def _recognize(self, image: Any) -> dict[str, Any]:
+        import winocr
+
+        bgr = _to_bgr_array(image)
+        lang = self._resolve_lang()
+        start = time.perf_counter()
+        try:
+            result = winocr.recognize_cv2_sync(bgr, lang=lang)
+        except Exception as exc:
+            elapsed_ms = (time.perf_counter() - start) * 1000.0
+            self._log_timing("[winocr] Failed in {:.1f}ms: {}", elapsed_ms, exc)
+            raise
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
+        self._log_timing("[winocr] Completed in {:.1f}ms", elapsed_ms)
+        return result if isinstance(result, dict) else {}
+
+    def _auto_update_lang(self, text: str) -> None:
+        if self._lang_mode != "auto":
+            return
+        cleaned = str(text or "").strip()
+        if not cleaned:
+            return
+        cyr = len(_CYRILLIC_CHAR_RE.findall(cleaned))
+        lat = len(_LATIN_CHAR_RE.findall(cleaned))
+        candidate = self._auto_lang
+        if cyr >= _LANG_DETECT_MIN_EVIDENCE and cyr > lat:
+            candidate = "ru"
+        elif lat >= _LANG_DETECT_MIN_EVIDENCE and lat > cyr:
+            candidate = "en"
+        with self._lang_lock:
+            if candidate == self._auto_lang:
+                self._auto_detect_streak = 0
+                return
+            self._auto_detect_streak += 1
+            if self._auto_detect_streak >= 2:
+                self._auto_lang = candidate
+                self._auto_detect_streak = 0
+
+    @staticmethod
+    def _words_from_result(result: dict[str, Any]) -> list[dict[str, Any]]:
+        words: list[dict[str, Any]] = []
+        for line in result.get("lines") or []:
+            if not isinstance(line, dict):
+                continue
+            for word in line.get("words") or []:
+                if isinstance(word, dict):
+                    words.append(word)
+        return words
+
+    @classmethod
+    def _box_from_word(cls, word: dict[str, Any]) -> OcrTextBox | None:
+        text = str(word.get("text") or "").strip()
+        rect = word.get("bounding_rect") or {}
+        if not isinstance(rect, dict):
+            rect = {}
+        try:
+            x = float(rect.get("x") or 0.0)
+            y = float(rect.get("y") or 0.0)
+            width = float(rect.get("width") or 0.0)
+            height = float(rect.get("height") or 0.0)
+        except (TypeError, ValueError):
+            return None
+        if not text:
+            return None
+        return OcrTextBox(
+            text=text,
+            left=x,
+            top=y,
+            right=x + max(0.0, width),
+            bottom=y + max(0.0, height),
+            score=0.99,
+        )
+
+    def extract_text(self, image: Any) -> str:
+        if self._closed:
+            raise RuntimeError("WinOcr backend is closed")
+        result = self._recognize(image)
+        text = str(result.get("text") or "").strip()
+        self._auto_update_lang(text)
+        return text
+
+    def extract_text_with_boxes(self, image: Any) -> tuple[str, list[OcrTextBox]]:
+        if self._closed:
+            raise RuntimeError("WinOcr backend is closed")
+        result = self._recognize(image)
+        text = str(result.get("text") or "").strip()
+        boxes: list[OcrTextBox] = []
+        for word in self._words_from_result(result):
+            box = self._box_from_word(word)
+            if box is not None:
+                boxes.append(box)
+        if not text and boxes:
+            text = " ".join(box.text for box in boxes)
+        self._auto_update_lang(text)
+        return text, boxes
+
+    def close(self) -> None:
+        self._closed = True

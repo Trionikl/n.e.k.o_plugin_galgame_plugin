@@ -149,6 +149,7 @@ install_timeout_seconds = 60
 poll_interval_seconds = 0.5
 trigger_mode = "interval"
 fast_loop_enabled = true
+winocr_lang = "auto"
 no_text_takeover_after_seconds = 30
 background_scene_change_distance = 32
 max_unobserved_advances_before_hold = 3

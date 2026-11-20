@@ -16,6 +16,7 @@ OcrBackend = _ocr_reader.OcrBackend
 OcrTextBox = _ocr_reader.OcrTextBox
 _RapidOcrToken = _ocr_reader._RapidOcrToken
 RapidOcrBackend = _ocr_reader.RapidOcrBackend
+WinOcrBackend = _ocr_reader.WinOcrBackend
 
 _score_ocr_text = _ocr_reader._score_ocr_text
 _significant_char_count = _ocr_reader._significant_char_count
@@ -67,6 +68,7 @@ __all__ = [
     "OcrBackend",
     "OcrTextBox",
     "RapidOcrBackend",
+    "WinOcrBackend",
     "_CJK_CHAR_RE_PATTERN",
     "_KANA_CHAR_RE_PATTERN",
     "_LOCAL_RAPIDOCR_INFERENCE_LOCK",

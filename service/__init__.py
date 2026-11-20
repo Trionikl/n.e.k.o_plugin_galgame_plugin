@@ -304,7 +304,14 @@ def _coerce_bool(value: object, default: bool) -> bool:
 
 def _coerce_ocr_backend_selection(value: object, default: str = "auto") -> str:
     normalized = str(value or default).strip().lower()
-    if normalized in {"auto", "rapidocr"}:
+    if normalized in {"auto", "rapidocr", "winocr"}:
+        return normalized
+    return default
+
+
+def _coerce_winocr_lang(value: object, default: str = "auto") -> str:
+    normalized = str(value or default).strip().lower()
+    if normalized in {"auto", "ru", "en"}:
         return normalized
     return default
 
@@ -878,6 +885,9 @@ def build_config(raw_config: dict[str, Any]) -> GalgameConfig:
             True,
         ),
         ocr_reader_languages=str(ocr_reader_obj.get("languages") or "chi_sim+jpn+eng"),
+        ocr_reader_winocr_lang=_coerce_winocr_lang(
+            ocr_reader_obj.get("winocr_lang")
+        ),
         ocr_reader_left_inset_ratio=_coerce_float(
             ocr_reader_obj.get("left_inset_ratio"),
             DEFAULT_OCR_CAPTURE_LEFT_INSET_RATIO,

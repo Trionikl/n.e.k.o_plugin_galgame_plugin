@@ -95,6 +95,8 @@ background_scene_change_distance = 32
 max_unobserved_advances_before_hold = 3
 unobserved_advance_hold_duration_seconds = 0.0
 languages = "chi_sim+jpn+eng"
+# Язык системного Windows Media OCR (winocr): "auto" | "ru" | "en".
+winocr_lang = "auto"
 left_inset_ratio = 0.05
 right_inset_ratio = 0.05
 top_ratio = 0.62
