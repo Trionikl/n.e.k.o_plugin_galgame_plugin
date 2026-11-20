@@ -4278,6 +4278,7 @@ const INSPECTOR_DATA = [
   { selector: '#ocrWindowSelectBtn, #ocrWindowSelectLabel, #ocrWindowSelectValue, #ocrWindowAutoBtn, #ocrWindowRefreshBtn', title: 'Выбор окна для OCR', desc: 'Целевое окно игры, из которого берётся изображение для распознавания текста.', on: 'OCR будет работать по выбранному (или автоматически определённому) окну.', off: 'Неверное окно приведёт к пустому или ошибочному распознаванию.' },
   { selector: '#memoryProcessSelectBtn, #memoryProcessSelectLabel, #memoryProcessAutoBtn, #memoryProcessRefreshBtn', title: 'Выбор процесса (Memory Reader)', desc: 'Процесс игры для чтения текста из памяти.', on: 'Чтение памяти привязывается к выбранному процессу.', off: 'Без корректного процесса Memory Reader может быть недоступен.' },
   { selector: '#speedSwitch .speed-btn, #speedSwitch', title: 'Скорость продвижения', desc: 'Темп ожиданий/действий при автоматическом сопровождении.', on: 'Быстрее — меньше паузы между шагами; медленнее — осторожнее.', off: 'Можно выбрать более медленный темп для стабильности.' },
+  { selector: '#currentLineLive, .current-line-live', title: 'Карточка «Живая реплика»', desc: 'Отображает текущую активную реплику сцены в реальном времени с таймером обновления и статусом источника.', on: 'Обновляется автоматически при появлении новых реплик или стабильных событий.', off: 'Ожидает появления новых реплик в сцене.' },
 ];
 
 let inspectorPinned = false;

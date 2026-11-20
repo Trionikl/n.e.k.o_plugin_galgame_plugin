@@ -4628,17 +4628,20 @@ body:not(.onboarding-active) #onboardingView {
 
 /* ---- narrator/tts/inspector layout (galgame plugin) ---- */
 .main-view-container {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
-  gap: 18px;
-  align-items: start;
+  margin-right: 380px;
 }
 .main-view-container .main-content {
   min-width: 0;
 }
 .inspector-panel {
-  position: sticky;
-  top: 12px;
+  position: fixed;
+  top: 16px;
+  right: 20px;
+  width: 360px;
+  height: calc(100vh - 32px);
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  z-index: 100;
   align-self: start;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -4646,8 +4649,6 @@ body:not(.onboarding-active) #onboardingView {
   box-shadow: var(--shadow);
   backdrop-filter: blur(18px);
   padding: 16px 16px 14px;
-  max-height: calc(100vh - 24px);
-  overflow: auto;
 }
 .inspector-header {
   display: flex;
@@ -4706,8 +4707,8 @@ body:not(.onboarding-active) #onboardingView {
 .pipeline-btn:disabled { opacity: 0.6; cursor: default; }
 
 @media (max-width: 1180px) {
-  .main-view-container { grid-template-columns: 1fr; }
-  .inspector-panel { position: static; max-height: none; order: 2; }
+  .main-view-container { margin-right: 0; }
+  .inspector-panel { position: static; width: auto; height: auto; max-height: none; order: 2; }
 }
 @media (max-width: 860px) {
   .mode-switch { min-width: 100%; }

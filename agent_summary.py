@@ -2279,6 +2279,7 @@ class AgentSummaryMixin:
         choice_group_tail: tuple[str, ...],
         target_line_count: int,
         target_choice_count: int,
+        new_stable_lines: list[Any] | tuple[Any, ...],
     ) -> bool:
         def freshness_check() -> bool:
             return self._scene_capsule_is_fresh(
@@ -2961,6 +2962,7 @@ class AgentSummaryMixin:
                     len(new_choices),
                     choice_limit,
                 ),
+                new_stable_lines=new_stable_lines,
             )
         )
         self._track_scene_capsule_task(
