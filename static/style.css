@@ -99,7 +99,10 @@ body::before {
     linear-gradient(180deg, #f4fbff 0%, #eaf7fd 56%, #f8fdff 100%);
 }
 
-#mainView > :not(.modal):not(.flash-message) {
+/* .inspector-panel исключён: он position:fixed и не должен
+   переопределяться blanket-правилом (иначе fixed проигрывает
+   по спецификации и панель уезжает вниз потока). */
+#mainView > :not(.modal):not(.flash-message):not(.inspector-panel) {
   position: relative;
   z-index: 1;
 }
