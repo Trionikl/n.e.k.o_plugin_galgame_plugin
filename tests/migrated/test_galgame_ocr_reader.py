@@ -8390,6 +8390,19 @@ def test_fix_ocr_punctuation_confusion_for_cjk_dialogue() -> None:
     assert galgame_ocr_reader._fix_ocr_punctuation_confusion("对白。") == "对白。"
 
 
+def test_fix_ocr_punctuation_confusion_keeps_cyrillic_punctuation() -> None:
+    assert galgame_ocr_reader._fix_ocr_punctuation_confusion("Привет, мир.") == "Привет, мир."
+    assert galgame_ocr_reader._fix_ocr_punctuation_confusion("Правда? Да!") == "Правда? Да!"
+    assert (
+        galgame_ocr_reader._fix_ocr_punctuation_confusion("научный подход небрежным.")
+        == "научный подход небрежным."
+    )
+    assert (
+        galgame_ocr_reader._fix_ocr_punctuation_confusion("прищурив глаза, но знает, что Я прав.")
+        == "прищурив глаза, но знает, что Я прав."
+    )
+
+
 def test_ocr_dialogue_detection_accepts_fixed_cjk_punctuation() -> None:
     fixed = galgame_ocr_reader._fix_ocr_punctuation_confusion("这是对白.")
     assert galgame_ocr_reader._looks_like_ocr_dialogue_normalized_text(fixed)

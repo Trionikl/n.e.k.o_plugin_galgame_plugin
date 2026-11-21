@@ -71,6 +71,11 @@ from .ocr_runtime_types import (
 from .trace_log import trace as _trace_log_write
 
 
+# Кэш-тики (frame_unchanged) не несут новой информации — логируем их
+# не чаще раза в 30 секунд, чтобы не заливать трейс при статичном кадре.
+_OCR_CYCLE_CACHE_TRACE_INTERVAL_SECONDS = 30.0
+
+
 class CaptureMixin:
     """抓帧调度、backend 选择、capture profile 管理"""
 
@@ -81,6 +86,7 @@ class CaptureMixin:
         self._last_capture_timing = {}
         self._consecutive_same_capture_frames = 0
         self._stale_capture_backend = False
+        self._last_ocr_cycle_trace_at = 0.0
         self._ocr_frame_cache.clear()
         self._last_rejected_ocr_text = ""
         self._last_rejected_ocr_reason = ""
@@ -1183,22 +1189,34 @@ class CaptureMixin:
                     providers = []
                 if providers:
                     extraction.timing["ocr_execution_providers"] = ",".join(providers)
-        try:
-            _trace_log_write(
-                "CAPTURE",
-                "OCR-цикл завершён",
-                {
-                    "capture_ms": round(capture_frame_duration * 1000.0, 1),
-                    "winocr_ms": round(ocr_duration * 1000.0, 1),
-                    "total_ms": round(max(0.0, self._time_fn() - started_at) * 1000.0, 1),
-                    "ocr_skipped": ocr_skipped_reason,
-                    "text_chars": len(primary_text),
-                    "text": " ".join(primary_text.split())[:120],
-                    "window": str(getattr(target, "window_title", "") or "")[:80],
-                },
+        ocr_cycle_trace_allowed = True
+        if ocr_skipped_reason == "frame_unchanged":
+            now_cycle = self._time_fn()
+            ocr_cycle_trace_allowed = (
+                now_cycle - float(getattr(self, "_last_ocr_cycle_trace_at", 0.0) or 0.0)
+                >= _OCR_CYCLE_CACHE_TRACE_INTERVAL_SECONDS
             )
-        except Exception:
-            pass
+            if ocr_cycle_trace_allowed:
+                self._last_ocr_cycle_trace_at = now_cycle
+        else:
+            self._last_ocr_cycle_trace_at = self._time_fn()
+        if ocr_cycle_trace_allowed:
+            try:
+                _trace_log_write(
+                    "CAPTURE",
+                    "OCR-цикл завершён",
+                    {
+                        "capture_ms": round(capture_frame_duration * 1000.0, 1),
+                        "winocr_ms": round(ocr_duration * 1000.0, 1),
+                        "total_ms": round(max(0.0, self._time_fn() - started_at) * 1000.0, 1),
+                        "ocr_skipped": ocr_skipped_reason,
+                        "text_chars": len(primary_text),
+                        "text": " ".join(primary_text.split())[:120],
+                        "window": str(getattr(target, "window_title", "") or "")[:80],
+                    },
+                )
+            except Exception:
+                pass
         if isinstance(frame_info, dict):
             extraction.capture_backend_kind = str(
                 frame_info.get("galgame_capture_backend_kind")

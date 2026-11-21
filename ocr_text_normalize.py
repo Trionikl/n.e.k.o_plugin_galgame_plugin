@@ -573,16 +573,34 @@ def _score_ocr_text(text: str) -> tuple[float, int, int]:
     return (score, cjk_count + kana_count, significant_chars)
 
 
+# Сосед для путаницы пунктуации: ТОЛЬКО CJK-иероглифы, кана и хангул.
+# Прежний гейт «любой не-ASCII» превращал русский текст в смесь с 、。
+# (кириллица тоже не-ASCII). Класс собран из существующих диапазонов
+# _KANA_CHAR_RE / _CJK_CHAR_RE / _HANGUL_RE этого файла.
+_CJK_PUNCT_NEIGHBOR = (
+    r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
+    r"\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]"
+)
 _PUNCTUATION_CONFUSION_FIXES = [
-    (re.compile(r"(?<=[^\x00-\x7F])\.(?![\x00-\x7F])"), "。"),
-    (re.compile(r"(?<=[^\x00-\x7F])\s*,\s*(?=[^\x00-\x7F])"), "、"),
-    (re.compile(r"(?<=[^\x00-\x7F])!(?![\x00-\x7F])"), "！"),
-    (re.compile(r"(?<=[^\x00-\x7F])\?(?![\x00-\x7F])"), "？"),
+    (re.compile(rf"(?<={_CJK_PUNCT_NEIGHBOR})\.(?![\x00-\x7F])"), "。"),
+    (re.compile(rf"(?<={_CJK_PUNCT_NEIGHBOR})\s*,\s*(?=[^\x00-\x7F])"), "、"),
+    (re.compile(rf"(?<={_CJK_PUNCT_NEIGHBOR})!(?![\x00-\x7F])"), "！"),
+    (re.compile(rf"(?<={_CJK_PUNCT_NEIGHBOR})\?(?![\x00-\x7F])"), "？"),
 ]
 
 
 def _fix_ocr_punctuation_confusion(text: str) -> str:
     value = str(text or "")
+    if not value:
+        return value
+    # Ранний гейт: в тексте без CJK/кана/хангул заменять нечего — кириллица
+    # и латиница остаются с обычной европейской пунктуацией.
+    if not (
+        _CJK_CHAR_RE.search(value)
+        or _KANA_CHAR_RE.search(value)
+        or _HANGUL_RE.search(value)
+    ):
+        return value
     for pattern, replacement in _PUNCTUATION_CONFUSION_FIXES:
         value = pattern.sub(replacement, value)
     return value
