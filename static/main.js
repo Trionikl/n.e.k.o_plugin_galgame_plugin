@@ -7451,7 +7451,7 @@ function readProfileNumber(id, label) {
   return value;
 }
 
-function withButtonPending(button, fn) {
+function withOcrProfileButtonPending(button, fn) {
   return async (...args) => {
     if (button) {
       if (button.disabled) {
@@ -7472,7 +7472,7 @@ function withButtonPending(button, fn) {
 }
 
 async function saveOcrCaptureProfile() {
-  await withButtonPending(document.getElementById('ocrProfileSaveBtn'), async () => {
+  await withOcrProfileButtonPending(document.getElementById('ocrProfileSaveBtn'), async () => {
     try {
       const processName = document.getElementById('ocrProfileProcessInput').value.trim();
       const stage = document.getElementById('ocrProfileStageSelect').value || 'default';
@@ -7506,7 +7506,7 @@ async function saveOcrCaptureProfile() {
 }
 
 async function clearOcrCaptureProfile() {
-  await withButtonPending(document.getElementById('ocrProfileClearBtn'), async () => {
+  await withOcrProfileButtonPending(document.getElementById('ocrProfileClearBtn'), async () => {
     try {
       if (!window.confirm(uiT('ui.confirm.ocr_profile_clear', 'Очистить калибровку снимка OCR? Действие нельзя отменить.'))) {
         return;
@@ -7531,7 +7531,7 @@ async function clearOcrCaptureProfile() {
 }
 
 async function autoRecalibrateOcrDialogueProfile() {
-  await withButtonPending(document.getElementById('ocrProfileAutoRecalibrateBtn'), async () => {
+  await withOcrProfileButtonPending(document.getElementById('ocrProfileAutoRecalibrateBtn'), async () => {
     try {
       const payload = await callPlugin('galgame_auto_recalibrate_ocr_dialogue_profile', {});
       const sampleText = String(payload.sample_text || '').trim();
@@ -7547,7 +7547,7 @@ async function autoRecalibrateOcrDialogueProfile() {
 }
 
 async function applyRecommendedOcrCaptureProfile() {
-  await withButtonPending(document.getElementById('ocrProfileApplyRecommendedBtn'), async () => {
+  await withOcrProfileButtonPending(document.getElementById('ocrProfileApplyRecommendedBtn'), async () => {
     try {
       const autoApplyInput = document.getElementById('ocrProfileAutoApplyRecommendedInput');
       const payload = await callPlugin('galgame_apply_recommended_ocr_capture_profile', {
@@ -7564,7 +7564,7 @@ async function applyRecommendedOcrCaptureProfile() {
 }
 
 async function rollbackOcrCaptureProfileRecommendation() {
-  await withButtonPending(document.getElementById('ocrProfileRollbackBtn'), async () => {
+  await withOcrProfileButtonPending(document.getElementById('ocrProfileRollbackBtn'), async () => {
     try {
       if (!window.confirm(uiT('ui.confirm.ocr_profile_rollback', 'Откатить рекомендуемую калибровку снимка OCR? Действие нельзя отменить.'))) {
         return;
