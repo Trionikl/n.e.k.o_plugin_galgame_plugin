@@ -210,8 +210,17 @@ h1 {
   cursor: pointer;
   user-select: none;
   font-size: 12.5px;
-  color: var(--text, #e8eefc);
+  /* var(--text) не определён в :root, а тема светлая — берём тёмный
+     контрастный по умолчанию (переопределяется, если хост задаст --text). */
+  color: var(--text, var(--ink, #1f2329));
+  font-family: inherit;
+  font-weight: 600;
+  letter-spacing: 0.2px;
   padding: 2px 4px;
+}
+
+.trace-toggle-label {
+  color: inherit;
 }
 
 .trace-toggle input[type="checkbox"] {
@@ -273,16 +282,19 @@ h1 {
 
 #traceClearBtn {
   font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
   padding: 3px 8px;
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: transparent;
-  color: var(--muted, #9fb0c9);
+  /* var(--text) не определён в :root — тёмный контрастный по умолчанию. */
+  color: var(--muted, var(--ink, #1f2329));
   cursor: pointer;
 }
 
 #traceClearBtn:hover {
-  color: var(--text, #e8eefc);
+  color: var(--ink, #1f2329);
   border-color: rgba(255, 255, 255, 0.25);
 }
 

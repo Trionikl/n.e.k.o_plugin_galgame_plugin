@@ -8147,7 +8147,11 @@ document.getElementById('traceClearBtn')?.addEventListener('click', async () => 
   setTraceBusy(true);
   try {
     const data = await callPlugin('galgame_log_clear', {}, { timeoutMs: PLUGIN_RUN_LIGHT_TIMEOUT_MS });
-    setFlash(String((data && data.summary) || uiT('ui.trace.cleared', 'Trace-лог очищен')), 'success');
+    const cleared = !data || data.cleared !== false;
+    setFlash(
+      String((data && data.summary) || (cleared ? uiT('ui.trace.cleared', 'Trace-лог очищен') : 'Не удалось очистить лог')),
+      cleared ? 'success' : 'error',
+    );
   } catch (error) {
     setFlash(error instanceof Error ? error.message : String(error), 'error');
   } finally {

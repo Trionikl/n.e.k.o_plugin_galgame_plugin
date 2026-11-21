@@ -67,12 +67,20 @@ class _GalgameLogTraceMixin:
         llm_result_fields=["summary"],
     )
     async def galgame_log_clear(self, **_):
-        clear_trace_log()
-        trace("UI", "Trace-лог очищен по кнопке UI")
+        status = clear_trace_log()
+        cleared = status.startswith("ok")
+        # Строка лога пишется ДО очистки, если флаг трассировки включён,
+        # поэтому при успехе она уходит в .1-ротацию или не видна — это штатно.
+        trace("UI", "Trace-лог очищен по кнопке UI", {"status": status})
         return Ok(
             {
-                "cleared": True,
-                "summary": "Trace-лог очищен",
+                "cleared": cleared,
+                "detail": status,
+                "summary": (
+                    "Trace-лог очищен"
+                    if cleared
+                    else f"Не удалось очистить лог ({status}): закрой редактор, в котором открыт galgame_trace.log"
+                ),
             }
         )
 

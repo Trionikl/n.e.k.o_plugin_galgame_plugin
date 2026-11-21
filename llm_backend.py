@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -387,11 +388,44 @@ class GalgameLLMBackend:
             max_completion_tokens=max_completion_tokens,
             provider_type=provider_type,
         )
-        return await self._invoke_llm_with_retry(
+        try:
+            from .trace_log import trace as _trace_log_write
+
+            _trace_log_write(
+                "LLM",
+                f"LLM-инференс старт: {operation} (tier={model_role or 'default'})",
+                {
+                    "operation": operation,
+                    "model": model,
+                    "base_url": base_url[:120],
+                    "provider_type": str(provider_type or ""),
+                    "max_completion_tokens": max_completion_tokens,
+                },
+            )
+        except Exception:
+            pass
+        call_started = time.monotonic()
+        raw = await self._invoke_llm_with_retry(
             model_role=model_role,
             llm=llm,
             messages=messages,
         )
+        try:
+            from .trace_log import trace as _trace_log_write
+
+            _trace_log_write(
+                "LLM",
+                f"LLM-инференс завершён: {operation} (tier={model_role or 'default'})",
+                {
+                    "operation": operation,
+                    "model": model,
+                    "inference_ms": round((time.monotonic() - call_started) * 1000.0, 1),
+                    "out_chars": len(str(raw or "")),
+                },
+            )
+        except Exception:
+            pass
+        return raw
 
     async def _invoke_llm_with_retry(
         self,

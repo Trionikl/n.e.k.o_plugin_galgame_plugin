@@ -185,10 +185,22 @@ class CaptureMixin:
         reason: str,
         now: float,
     ) -> None:
-        self._background_capture_pause_until = max(
-            self._background_capture_pause_until,
-            now + _BACKGROUND_CAPTURE_BACKEND_PAUSE_SECONDS,
-        )
+        # Пауза настраивается конфигом bridge.background_capture_pause_seconds
+        # (деф. 1.0 с вместо жёстких 5.0): окно чаще разворачивают обратно,
+        # поэтому короткий шаг даёт быстрее вернуть живой захват. 0 — паузы нет.
+        try:
+            pause = float(
+                getattr(self._config, "background_capture_pause_seconds", None)
+                or _BACKGROUND_CAPTURE_BACKEND_PAUSE_SECONDS
+            )
+        except (TypeError, ValueError):
+            pause = _BACKGROUND_CAPTURE_BACKEND_PAUSE_SECONDS
+        pause = max(0.0, min(pause, _BACKGROUND_CAPTURE_BACKEND_PAUSE_SECONDS))
+        if pause > 0.0:
+            self._background_capture_pause_until = max(
+                self._background_capture_pause_until,
+                now + pause,
+            )
         self._background_capture_pause_reason = str(reason or "invalid_background_frame")
 
 
@@ -1136,6 +1148,7 @@ class CaptureMixin:
                     "total_ms": round(max(0.0, self._time_fn() - started_at) * 1000.0, 1),
                     "ocr_skipped": ocr_skipped_reason,
                     "text_chars": len(primary_text),
+                    "text": " ".join(primary_text.split())[:120],
                     "window": str(getattr(target, "window_title", "") or "")[:80],
                 },
             )
@@ -1218,6 +1231,22 @@ class CaptureMixin:
                 )
                 extraction.capture_backend_detail = "backend_not_suitable_for_background"
                 extraction.timing["background_capture_backend_unsuitable"] = True
+                try:
+                    _trace_log_write(
+                        "CAPTURE",
+                        f"Фоновый кадр неинформативен: {capture_quality_detail} "
+                        "(PrintWindow для неактивного окна не смог снять контент, "
+                        "например D3D-поверхность без PW_RENDERFULLCONTENT-рендера)",
+                        {
+                            "quality": capture_quality_detail,
+                            "foreground": False,
+                            "backend": extraction.capture_backend_kind,
+                            "window": str(getattr(target, "window_title", "") or "")[:80],
+                            "capture_ms": round(capture_frame_duration * 1000.0, 1),
+                        },
+                    )
+                except Exception:
+                    pass
         if extraction.text and _looks_like_self_ui_text(extraction.text):
             extraction.timing["screen_awareness_skipped"] = True
             extraction.timing["screen_awareness_skip_reason"] = "rejected_primary_text"

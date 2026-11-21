@@ -47,6 +47,11 @@ class GalgameBridgeConfig:
     scene_merge_total_threshold: int = 12
     auto_open_ui: bool = False
     tts_output_pipeline: str = TTS_PIPELINE_AGENT
+    # Пауза фонового (PrintWindow) захвата после неинформативного кадра
+    # (low_information_frame/blank_frame), сек. 0 — без паузы (каждый тик
+    # пробует кадр заново, дёшево, но шумнее); >0 — пауза с экспоненциальным
+    # повтором: 1.0 → 2.0 → 4.0 → 8.0 → 10.0 (потолок).
+    background_capture_pause_seconds: float = 1.0
 
 
 @dataclass(slots=True)
@@ -227,6 +232,7 @@ class GalgameConfig:
         "scene_merge_total_threshold": ("bridge", "scene_merge_total_threshold"),
         "auto_open_ui": ("bridge", "auto_open_ui"),
         "tts_output_pipeline": ("bridge", "tts_output_pipeline"),
+        "background_capture_pause_seconds": ("bridge", "background_capture_pause_seconds"),
         "history_events_limit": ("history", "history_events_limit"),
         "history_lines_limit": ("history", "history_lines_limit"),
         "history_choices_limit": ("history", "history_choices_limit"),

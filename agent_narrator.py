@@ -7,6 +7,14 @@ import time
 from collections import deque
 from typing import Any, Mapping
 
+from .trace_log import trace as _trace_log_write
+
+
+def _narrator_bounded_text(text: Any, limit: int = 120) -> str:
+    """Обрезанный однострочный фрагмент текста для трейс-лога."""
+    flat = " ".join(str(text or "").split())
+    return flat if len(flat) <= limit else flat[: limit - 1] + "…"
+
 # Режимы, в которых нарратор вообще работает (генерирует реплику).
 # «Тихо» (silent) тоже входит: в нём реплика уходит в лог и субтитры панели,
 # но без синтеза речи (см. _is_quiet_mode ниже).
@@ -190,13 +198,36 @@ class GalgameNarratorMixin:
     ) -> None:
         mode = str(shared.get("mode") or "").strip().lower()
         if mode not in _NARRATOR_ALLOWED_MODES:
+            self._narrator_trace(
+                f"dropped: mode_not_allowed mode={mode or '(empty)'} "
+                f"lines={len(lines)} (дозволены: {sorted(_NARRATOR_ALLOWED_MODES)})"
+            )
             return
         conf = self._narrator_config()
         if not conf.get("enabled", True):
+            self._narrator_trace(
+                f"dropped: narrator_disabled lines={len(lines)}"
+            )
             return
         pipeline = conf.get("pipeline", "agent")
         if pipeline == "off":
+            self._narrator_trace(
+                f"dropped: pipeline_off lines={len(lines)} mode={mode}"
+            )
             return
+        # Полная диагностика: сколько реплик пришло из суммаризации и что в них.
+        self._narrator_trace(
+            "narrate_enter",
+            data={
+                "mode": mode,
+                "pipeline": pipeline,
+                "lines": len(lines),
+                "preview": [
+                    _narrator_bounded_text(item.get("text") if isinstance(item, Mapping) else item)
+                    for item in list(lines)[:3]
+                ],
+            },
+        )
 
         quiet = self._narrator_is_quiet(mode)
 
@@ -211,14 +242,33 @@ class GalgameNarratorMixin:
         # — чистая реплика без «【speaker】»-рамки (для TTS/агента), speaker —
         # для событийной строки в агентном пайплайне.
         valid_lines: list[tuple[str, str, str]] = []
+        drop_reasons: dict[str, int] = {}
+
+        def _drop(reason: str) -> None:
+            drop_reasons[reason] = drop_reasons.get(reason, 0) + 1
+
         for item in lines:
             if not isinstance(item, Mapping):
+                _drop("not_mapping")
                 continue
             text = str(item.get("text") or "").strip()
-            if not text or len(text) < 2 or len(text) > max_chars:
+            if not text or len(text) < 2:
+                _drop("too_short_or_empty")
+                continue
+            if len(text) > max_chars:
+                _drop("too_long")
+                self._narrator_trace(
+                    f"dropped: too_long chars={len(text)} > max={max_chars} "
+                    f"text={_narrator_bounded_text(text)}"
+                )
                 continue
             ts = _narrator_to_monotonic(item.get("ts"), now_mono)
             if ts > 0.0 and (now_mono - ts) > drop_after:
+                _drop("stale_too_old")
+                self._narrator_trace(
+                    f"dropped: stale age_s={round(now_mono - ts, 1)} > "
+                    f"drop_after={drop_after:.1f} text={_narrator_bounded_text(text)}"
+                )
                 continue
             speaker = str(item.get("speaker") or "").strip()
             formatted = f"【{speaker}】{text}" if (speaker and include_speaker) else text
@@ -227,12 +277,31 @@ class GalgameNarratorMixin:
             h = hashlib.sha256(formatted.encode("utf-8")).hexdigest()[:16]
             hashes = self._ensure_narrator_hashes()
             if h in hashes:
+                _drop("duplicate_hash")
+                self._narrator_trace(
+                    f"dropped: duplicate_unchanged_stable "
+                    f"text={_narrator_bounded_text(text)}"
+                )
                 continue
             hashes.append(h)
             valid_lines.append((formatted, core, speaker))
 
         if not valid_lines:
+            self._narrator_trace(
+                "dropped: no_valid_lines",
+                data={
+                    "reasons": drop_reasons,
+                    "mode": mode,
+                    "pipeline": pipeline,
+                    "max_chars": max_chars,
+                    "drop_after_s": drop_after,
+                },
+            )
             return
+        if drop_reasons:
+            self._narrator_trace(
+                f"partial_drop {drop_reasons} kept={len(valid_lines)}/{len(lines)}"
+            )
 
         chunk = valid_lines[:max_lines]
         combined = "\n".join(item[0] for item in chunk)
@@ -259,6 +328,16 @@ class GalgameNarratorMixin:
                 speak_fn = getattr(self, "_narrator_direct_tts_speak", None)
                 if not callable(speak_fn):
                     speak_fn = _narrator_direct_tts_speak
+                self._narrator_trace(
+                    "TTS speak",
+                    data={
+                        "pipeline": pipeline,
+                        "speaker": str(conf.get("tts_lanlan_name") or "(default)"),
+                        "tts_model": str(conf.get("tts_model") or ""),
+                        "speak_text": _narrator_bounded_text(clean, 240),
+                        "speak_chars": len(clean),
+                    },
+                )
                 try:
                     ok, detail = await speak_fn(self._narrator_config(), clean)
                 except Exception as exc:  # noqa: BLE001 — не роняем пуш
@@ -292,15 +371,34 @@ class GalgameNarratorMixin:
         gateway = getattr(self, "_llm_gateway", None)
         narrate = getattr(gateway, "narrate_line", None) if gateway is not None else None
         if callable(narrate):
+            # Диагностика тишины: входной текст в LLM-фильтр и доступность
+            # гейтвея видны в трейсе ДО долгого ожидания инференса.
+            self._narrator_trace(
+                f"LLM narrate_line: input chars={len(combined_core)} "
+                f"lines={len(combined_core.splitlines())}",
+                data={"input_text": _narrator_bounded_text(combined_core, 240)},
+            )
+            llm_started = time.monotonic()
             try:
                 res = await narrate({"lines": combined_core.split("\n"), "scene_id": scene_id})
                 narration = str(res.get("narration") or "").strip()
                 degraded = bool(res.get("degraded")) if isinstance(res, Mapping) else False
+                reason = str(res.get("diagnostic") or res.get("reason") or "") if isinstance(res, Mapping) else ""
+                self._narrator_trace(
+                    f"LLM narrate_line: result {round((time.monotonic() - llm_started) * 1000.0, 1)}ms "
+                    f"degraded={degraded} out_chars={len(narration)}",
+                    data={
+                        "response": _narrator_bounded_text(narration, 240),
+                        "diagnostic": reason[:200],
+                    },
+                )
                 if narration:
                     clean_narration = narration
                 else:
                     self._narrator_trace(
-                        "agent pipeline: no clean dialogue after LLM filter, skipping narration"
+                        f"dropped: no_clean_dialogue_after_llm_filter "
+                        f"(LLM вернула пустую наррацию; {reason[:120] or 'reason не указан'})",
+                        data={"input_text": _narrator_bounded_text(combined_core, 240)},
                     )
                     return
                 if degraded:
@@ -316,6 +414,17 @@ class GalgameNarratorMixin:
                 self._narrator_warning(
                     f"narrate_line failed: {type(exc).__name__}: {exc}"
                 )
+        else:
+            self._narrator_trace(
+                "dropped: llm_gateway_narrate_unavailable — "
+                "narrate_line отсутствует в гейтвее, реплика не уходит в LLM"
+            )
+            return
+        if quiet:
+            self._narrator_trace(
+                f"note: mode_silent ({mode}) — наррация в пуш/субтитры без TTS "
+                f"(ai_behavior=read)"
+            )
         event_text = f"[Игра] {speakers[0]}: {clean_narration}" if speakers else f"[Игра] {clean_narration}"
         await self._push_agent_message(
             shared,
@@ -336,11 +445,16 @@ class GalgameNarratorMixin:
             f"quiet={quiet} chars={len(clean_narration)}"
         )
 
-    def _narrator_trace(self, message: str) -> None:
+    def _narrator_trace(self, message: str, data: Any = None) -> None:
+        try:
+            _trace_log_write("NARRATOR", f"narrator: {message}", data)
+        except Exception:
+            pass
+        suffix = f" | {data}" if data is not None else ""
         trace = getattr(self, "_trace_runtime", None)
         if callable(trace):
             try:
-                trace(f"narrator: {message}")
+                trace(f"narrator: {message}{suffix}")
                 return
             except Exception:
                 pass

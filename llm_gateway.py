@@ -281,6 +281,19 @@ class LLMGateway:
                 backoff = self._active_provider_backoff_locked(provider_key, now=now)
                 if backoff is not None:
                     _category, diagnostic = backoff
+                    try:
+                        _trace_log_write(
+                            "LLM",
+                            f"LLM-запрос сброшен (provider backoff): {operation}",
+                            {
+                                "operation": operation,
+                                "reason": f"backoff:{_category}",
+                                "diagnostic": str(diagnostic or "")[:200],
+                                "input": self._trace_input_preview(context),
+                            },
+                        )
+                    except Exception:
+                        pass
                     return degraded(diagnostic)
 
                 in_flight = self._inflight.get(fingerprint)
@@ -307,6 +320,18 @@ class LLMGateway:
                 cache_hit=True,
                 total_time_ms=(time.monotonic() - start_time) * 1000.0,
             )
+            try:
+                _trace_log_write(
+                    "LLM",
+                    f"LLM-кэш: {operation} (hit)",
+                    {
+                        "input": self._trace_input_preview(context),
+                        "response": self._trace_result_preview(cached_payload),
+                        "degraded": bool(cached_payload.get("degraded")),
+                    },
+                )
+            except Exception:
+                pass
             return _json_payload_copy(cached_payload)
 
         try:
@@ -369,6 +394,30 @@ class LLMGateway:
             f"{operation}:{config_fingerprint}:"
             f"{_stable_json_fingerprint(context)}"
         )
+
+    @staticmethod
+    def _trace_input_preview(context: dict[str, Any]) -> str:
+        """Короткий фрагмент входящего текста для трейс-лога (не более 120)."""
+        lines = context.get("lines")
+        if isinstance(lines, list) and lines:
+            text = " ".join(str(item) for item in lines)
+        else:
+            text = str(
+                context.get("current_line")
+                or context.get("latest_line")
+                or context.get("prompt")
+                or ""
+            )
+        text = " ".join(text.split())
+        return text[:120]
+
+    @staticmethod
+    def _trace_result_preview(result: dict[str, Any]) -> str:
+        for key in ("narration", "reply", "summary", "explanation"):
+            value = result.get(key)
+            if isinstance(value, str) and value.strip():
+                return " ".join(value.split())[:120]
+        return ""
 
     def _near_match_fingerprint(
         self,
@@ -532,8 +581,10 @@ class LLMGateway:
                     {
                         "llm_ms": round(total_time_ms, 1),
                         "degraded": bool(result.get("degraded")),
-                        "reason": str(result.get("reason") or result.get("degraded_reason") or "")[:200],
+                        "reason": str(result.get("reason") or result.get("degraded_reason") or result.get("diagnostic") or "")[:200],
                         "fingerprint": fingerprint[:16],
+                        "input": self._trace_input_preview(context),
+                        "response": self._trace_result_preview(result),
                     },
                 )
             except Exception:

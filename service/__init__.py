@@ -709,6 +709,9 @@ def build_config(raw_config: dict[str, Any]) -> GalgameConfig:
             1, int(galgame_obj.get("scene_merge_total_threshold") or 12)
         ),
         auto_open_ui=_coerce_bool(galgame_obj.get("auto_open_ui"), False),
+        background_capture_pause_seconds=_coerce_float(
+            galgame_obj.get("background_capture_pause_seconds"), 1.0, minimum=0.0
+        ),
         llm_call_timeout_seconds=_coerce_float(
             llm_obj.get("llm_call_timeout_seconds"), 15.0, minimum=0.1
         ),

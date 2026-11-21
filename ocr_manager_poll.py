@@ -141,6 +141,23 @@ class PollMixin:
             or "invalid_background_frame"
         )
         self._pause_background_capture_backend(reason=reason, now=now)
+        try:
+            from .trace_log import trace as _trace_log_write
+
+            pause_left = max(0.0, getattr(self, "_background_capture_pause_until", 0.0) - now)
+            _trace_log_write(
+                "CAPTURE",
+                f"Фоновый захват приостановлен на {pause_left:.1f}s "
+                f"(backend_not_suitable_for_background: {reason}) — пока Pause-окно, "
+                "PrintWindow в фоне не работает; это штатное поведение, а не сбой",
+                {
+                    "reason": reason,
+                    "pause_seconds": round(pause_left, 1),
+                    "foreground": False,
+                },
+            )
+        except Exception:
+            pass
         self._record_capture_error(
             now=now,
             error=RuntimeError(f"backend_not_suitable_for_background: {reason}"),

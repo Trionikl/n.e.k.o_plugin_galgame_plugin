@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -128,14 +129,41 @@ class _TraceLogger:
             except OSError:
                 return ""
 
-    def clear(self) -> None:
+    def clear(self) -> str:
+        """Очистить файл лога. Возвращает диагностическую строку:
+        ``"ok"`` при успехе, описание сбоя при неудаче (не бросает исключений).
+
+        Под Windows лог часто «занят» (UI-прокси раздаёт его, трейс-записи
+        идут в фоном): переименование/перезапись через write_text падает
+        PermissionError. Поэтому файл открывается строго по абсолютному
+        пути в режиме ``"r+"`` и очищается seek(0)+truncate(0) на живом
+        хэндле — это не требует эксклюзивной блокировки.
+        """
         with self._lock:
-            if self._path is None or not self._path.exists():
-                return
+            if self._path is None:
+                return "not_initialized"
+            path = self._path.resolve()
+            if not path.exists():
+                return "no_file"
             try:
-                self._path.write_text("", encoding="utf-8")
-            except OSError:
-                pass
+                with open(path, "r+", encoding="utf-8") as fh:
+                    fh.seek(0)
+                    fh.truncate(0)
+                return "ok"
+            except PermissionError as exc:
+                # Файл заблокирован эксклюзивно (например, открыт в
+                # текстовом редакторе). Пробуем один раз после короткой
+                # паузы; повторного переименования нет — только truncate.
+                time.sleep(0.15)
+                try:
+                    with open(path, "r+", encoding="utf-8") as fh:
+                        fh.seek(0)
+                        fh.truncate(0)
+                    return "ok_after_retry"
+                except OSError as retry_exc:
+                    return f"permission_denied: {retry_exc} (файл занят: {path})"
+            except OSError as exc:
+                return f"os_error: {exc}"
 
     # -- internals -----------------------------------------------------------
     @staticmethod
@@ -191,5 +219,5 @@ def read_trace_log(max_chars: int = _DEFAULT_READ_CHARS) -> str:
     return _logger.read(max_chars)
 
 
-def clear_trace_log() -> None:
-    _logger.clear()
+def clear_trace_log() -> str:
+    return _logger.clear()
