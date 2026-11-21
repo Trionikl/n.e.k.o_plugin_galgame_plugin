@@ -54,9 +54,12 @@ class _GalgameLogTraceMixin:
     )
     async def galgame_log_toggle(self, enabled: Any = None, **_):
         value = bool(enabled)
-        # Флаг живёт в памяти плагина (требование ТЗ); persist=true даёт
-        # опционально закрепить состояние в store — здесь не закреплён.
-        set_trace_logging_enabled(value, persist=False)
+        # persist=True: включённая трассировка переживает перезапуск плагина
+        # (флаг хранится в store как STORE_TRACE_LOGGING_ENABLED и читается
+        # при инициализации trace_log через _read_flag_locked). Раньше флаг
+        # жил только в памяти — после рестарта плагина лог «молча» переставал
+        # писаться, хотя пользователь включал его в UI.
+        set_trace_logging_enabled(value, persist=True)
         trace(
             "UI",
             "Трассировка включена" if value else "Трассировка выключена",

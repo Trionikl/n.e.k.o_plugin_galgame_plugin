@@ -6176,15 +6176,27 @@ function renderDxcam(status) {
     );
     meta.textContent = uiT('ui.install.capture_backend.dxcam_unsupported_meta', 'DXcam недоступен на этой платформе; MSS, PyAutoGUI или PrintWindow можно использовать дальше.');
   } else if (installed) {
-    card.className = `install-card ${usingDxcam ? 'ok' : 'neutral'}`;
-    chip.textContent = uiT('ui.install.status.ready', 'Готово');
+    const dxcamFellBack = selectedCaptureBackend === 'dxcam'
+      && activeCaptureBackend
+      && activeCaptureBackend !== 'dxcam'
+      && /dxcam_(failed|unavailable)_fallback/.test(detailText);
+    card.className = `install-card ${usingDxcam ? 'ok' : dxcamFellBack ? 'warning' : 'neutral'}`;
+    chip.textContent = dxcamFellBack
+      ? uiT('ui.install.capture_backend.dxcam_fallback_chip', 'Временный фолбэк')
+      : uiT('ui.install.status.ready', 'Готово');
     desc.textContent = uiTf(
       'ui.install.capture_backend.desc', 'Выбрано: {selected}; активный бэкенд: {active}.',
       { selected: selectedBackendLabel, active: activeBackendLabel },
     );
-    meta.textContent = detailText
-      ? uiTf('ui.install.capture_backend.detail_meta', 'Детали бэкенда: {detail}', { detail: detailText })
-      : uiT('ui.install.capture_backend.visible_window_meta', 'Для захвата окно игры должно быть видимым; ограничения фонового захвата ОС не обходятся.');
+    meta.textContent = dxcamFellBack
+      ? uiT(
+        'ui.install.capture_backend.dxcam_fallback_meta',
+        'DXcam временно недоступен (проверь, что окно игры на переднем плане) — захват продолжается через {active}. Выбор DXcam сохранён, попытки вернуться продолжаются автоматически.',
+        { active: activeBackendLabel },
+      )
+      : detailText
+        ? uiTf('ui.install.capture_backend.detail_meta', 'Детали бэкенда: {detail}', { detail: detailText })
+        : uiT('ui.install.capture_backend.visible_window_meta', 'Для захвата окно игры должно быть видимым; ограничения фонового захвата ОС не обходятся.');
   } else {
     card.className = 'install-card warning';
     chip.textContent = activeCaptureBackend
@@ -7452,23 +7464,25 @@ function readProfileNumber(id, label) {
 }
 
 function withOcrProfileButtonPending(button, fn) {
-  return async (...args) => {
-    if (button) {
-      if (button.disabled) {
-        return;
-      }
-      button.disabled = true;
-      button.classList.add('is-pending');
+  // ВАЖНО: выполняет fn немедленно (не фабрика-каррирование). Ранняя версия
+  // возвращала async-обёртку, и `await withOcrProfileButtonPending(...)`
+  // просто дожидался значения-функции, не вызывая её — OCR-кнопки молча
+  // перестали работать.
+  if (button) {
+    if (button.disabled) {
+      return Promise.resolve();
     }
-    try {
-      await fn(...args);
-    } finally {
+    button.disabled = true;
+    button.classList.add('is-pending');
+  }
+  return Promise.resolve()
+    .then(() => fn())
+    .finally(() => {
       if (button) {
         button.disabled = false;
         button.classList.remove('is-pending');
       }
-    }
-  };
+    });
 }
 
 async function saveOcrCaptureProfile() {
@@ -8198,10 +8212,27 @@ async function toggleTraceLogging(nextValue, { source } = {}) {
 
 document.getElementById('traceToggle')?.addEventListener('change', (event) => {
   const nextValue = Boolean(event.target.checked);
+  if (!nextValue) {
+    const confirmed = window.confirm(uiT(
+      'ui.confirm.trace_disable',
+      'Выключить запись trace-лога? Новые события перестанут сохраняться, пока не включишь снова.',
+    ));
+    if (!confirmed) {
+      syncSettingsChecked('traceToggle', true);
+      return;
+    }
+  }
   toggleTraceLogging(nextValue, { source: 'toggle' });
 });
 
 document.getElementById('traceClearBtn')?.addEventListener('click', async () => {
+  const confirmed = window.confirm(uiT(
+    'ui.confirm.trace_clear',
+    'Очистить trace-лог (galgame_trace.log)? Историю событий нельзя восстановить.',
+  ));
+  if (!confirmed) {
+    return;
+  }
   setTraceBusy(true);
   try {
     const data = await callPlugin('galgame_log_clear', {}, { timeoutMs: PLUGIN_RUN_LIGHT_TIMEOUT_MS });
