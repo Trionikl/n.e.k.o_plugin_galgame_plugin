@@ -364,6 +364,13 @@ class AgentSyncMixin:
         priority: int = 6,
         coalesce_key: str | None = None,
         freshness_check: Any = None,
+        # v2 push-контракт (push_message_schema): если заданы, хост получает
+        # канонический формат parts/visibility/ai_behavior вместо legacy
+        # message_type/content. `ai_behavior="respond"` заставляет ядро N.E.K.O
+        # прогнать событие через LLM-ассистента (тот отвечает и озвучивает).
+        ai_behavior: str | None = None,
+        visibility: list[str] | None = None,
+        parts: list[dict[str, Any]] | None = None,
     ) -> bool:
         if not content:
             return False
@@ -394,14 +401,27 @@ class AgentSyncMixin:
             "source": str(
                 getattr(self._plugin, "plugin_id", "") or "galgame_plugin"
             ),
-            "message_type": "proactive_notification",
-            "description": f"Galgame Agent | {kind}",
             "priority": priority,
-            "content": content,
             "metadata": outbound_metadata,
         }
         if coalesce_key:
             push_kwargs["coalesce_key"] = coalesce_key
+        if ai_behavior is not None or visibility is not None or parts is not None:
+            # v2-формат: канонические поля push_message_schema. description
+            # живёт в metadata — legacy-алиасы не трогаем, чтобы не спамить
+            # DeprecationWarning и не дублировать контент.
+            push_kwargs["ai_behavior"] = (
+                ai_behavior if ai_behavior is not None else "respond"
+            )
+            if visibility is not None:
+                push_kwargs["visibility"] = visibility
+            push_kwargs["parts"] = parts if parts is not None else [
+                {"type": "text", "text": content}
+            ]
+        else:
+            push_kwargs["message_type"] = "proactive_notification"
+            push_kwargs["description"] = f"Galgame Agent | {kind}"
+            push_kwargs["content"] = content
         delivered = False
 
         def _require_submitted(receipt: object) -> None:

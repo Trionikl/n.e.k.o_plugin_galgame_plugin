@@ -20,6 +20,26 @@ scene_summary_repeat_guard_enabled = true
 auto_open_ui = true
 reader_mode = "auto"
 
+[narrator]
+enabled = true
+max_lines_per_push = 3
+max_chars = 240
+drop_after_seconds = 12.0
+dedupe_window = 128
+include_speaker = true
+direct_audio_enabled = false
+tts_model = "gemini-2.5-flash-preview-tts"
+tts_voice = "Leda"
+tts_api_key_env = "GOOGLE_API_KEY"
+# Прямой TTS через ядро N.E.K.O (pipeline "direct"):
+# POST /api/game/{tts_game_type}/speak на main-сервере.
+# tts_api_port = 0/отсутствует → env NEKO_MAIN_SERVER_PORT, деф. 48911.
+tts_game_type = "galgame"
+tts_lanlan_name = ""
+tts_mirror_text = true
+tts_interrupt = true
+tts_timeout_seconds = 8.0
+
 [llm]
 llm_call_timeout_seconds = 15
 llm_max_in_flight = 2

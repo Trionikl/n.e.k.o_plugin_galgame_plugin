@@ -286,6 +286,19 @@ def _coerce_int(value: object, default: int, *, minimum: int) -> int:
     return parsed
 
 
+def _coerce_optional_int(value: object, default: int | None = None, *, minimum: int) -> int | None:
+    """Целое или ``None`` (значит «не задано», решается по env/дефолту)."""
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        parsed = int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return default
+    if parsed < minimum:
+        return default
+    return parsed
+
+
 def _coerce_int_range(value: object, default: int, *, minimum: int, maximum: int) -> int:
     if isinstance(value, bool):
         return default
@@ -798,6 +811,20 @@ def build_config(raw_config: dict[str, Any]) -> GalgameConfig:
         narrator_tts_api_key_env=str(
             narrator_obj.get("tts_api_key_env") or "GOOGLE_API_KEY"
         ).strip(),
+        narrator_tts_api_port=_coerce_optional_int(
+            narrator_obj.get("tts_api_port"), None, minimum=1
+        ),
+        narrator_tts_game_type=str(
+            narrator_obj.get("tts_game_type") or "galgame"
+        ).strip().lower(),
+        narrator_tts_lanlan_name=str(
+            narrator_obj.get("tts_lanlan_name") or ""
+        ).strip(),
+        narrator_tts_mirror_text=_coerce_bool(narrator_obj.get("tts_mirror_text"), True),
+        narrator_tts_interrupt=_coerce_bool(narrator_obj.get("tts_interrupt"), True),
+        narrator_tts_timeout_seconds=_coerce_float(
+            narrator_obj.get("tts_timeout_seconds"), 8.0, minimum=1.0
+        ),
         memory_reader_enabled=_coerce_bool(
             memory_reader_obj.get("enabled"),
             _default_memory_reader_enabled(),

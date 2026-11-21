@@ -245,8 +245,17 @@ class AgentOcrActuationMixin:
                 self._ocr_hold_release_budget.pop(stale_key, None)
         return True
 
+    # Режимы, где фокус-гейт НЕ блокирует агента. В них реплика обязана уходить
+    # в озвучку/нарратив даже когда окно игры сзади: это пассивные режимы
+    # чтения без автопродвижения (нет риска «кликнуть не туда»), а фокальный
+    # PrintWindow-захват (см. win32 capture fallback) всё равно даёт кадр.
+    _FOCUS_PAUSE_EXEMPT_MODES = frozenset({"narrator", "companion"})
+
     def _should_pause_for_target_window_focus(self, shared: dict[str, Any]) -> bool:
         if self._current_input_source(shared) != DATA_SOURCE_OCR_READER:
+            return False
+        mode = str(shared.get("mode") or "").strip().lower()
+        if mode in self._FOCUS_PAUSE_EXEMPT_MODES:
             return False
         runtime = shared.get("ocr_reader_runtime")
         if not isinstance(runtime, dict):

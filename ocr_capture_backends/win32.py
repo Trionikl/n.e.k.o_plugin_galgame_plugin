@@ -354,6 +354,27 @@ class Win32CaptureBackend:
         # `backend_not_suitable_for_background` warning when it returns empty.
         return [self._printwindow_backend]
 
+    def _background_screen_capture_backends(self) -> list[CaptureBackend]:
+        """Резервная цепочка для фонового (не-foreground) целевого окна.
+
+        Для режимов, где цепочка пиксельных бэкендов не включает PrintWindow
+        (``auto``/``dxcam``/``mss``/``pyautogui``), возвращаем только
+        PrintWindow — единственный бэкенд, способный снять фоновое окно без
+        фокуса. Для ``smart`` целевую цепочку уже выбирает
+        ``_ordered_backends_for_target``; здесь просто не вмешиваемся.
+        """
+        from ..capture_platform import is_windows  # noqa: PLC0415
+
+        if not is_windows():
+            return []
+        # self._printwindow_backend создаётся всегда в __init__ (на всех
+        # платформах), поэтому достаточно проверки на None; его отсутствие
+        # из self._backends в цепочках pixel-режимов как раз и есть то место,
+        # куда этот резерв нужен.
+        if self._printwindow_backend is None:
+            return []
+        return [self._printwindow_backend]
+
     def is_available(self) -> bool:
         return any(backend.is_available() for backend in self._backends)
 
@@ -491,12 +512,36 @@ class Win32CaptureBackend:
                     )
                 )
                 if screen_foreground_failure:
+                    # Окно ушло из фокуса (или зафиксирована потеря
+                    # foreground во время захвата): пиксельные бэкенды
+                    # (DXcam/MSS/PyAutoGUI) фоновое окно физически не
+                    # снимают. Автоматически переключаемся на PrintWindow
+                    # (рендер в DC, фокус не нужен), чтобы OCR-чтение
+                    # продолжалось в фоне, а capture_failed не блокировал
+                    # агента. Раньше фолбэк работал только в режиме `smart`.
+                    # Маркер окклюзии в несмарт-режимах НЕ попадает в фолбэк:
+                    # явная окклюзия пиксельного кадра остаётся жёсткой
+                    # ошибкой качества (смысл — не читать чужие пиксели как
+                    # свои). В `smart` же рерут при окклюзии намеренный:
+                    # там PrintWindow — штатный способ снять закрытый кадр.
                     if (
-                        self.selection == _CAPTURE_BACKEND_SMART
-                        and backend is not self._printwindow_backend
-                        and self._printwindow_backend in self._backends
+                        "capture_region_occluded_by_other_window" in str(exc)
+                        and self.selection != _CAPTURE_BACKEND_SMART
                     ):
-                        pending_backends = [self._printwindow_backend]
+                        background_chain = []
+                    else:
+                        background_chain = self._background_screen_capture_backends()
+                    if (
+                        backend is not self._printwindow_backend
+                        and self.selection != _CAPTURE_BACKEND_PRINTWINDOW
+                        and background_chain
+                    ):
+                        pending_backends = list(background_chain)
+                        self._warn_fallback_once(
+                            selected_kind,
+                            _CAPTURE_BACKEND_PRINTWINDOW,
+                            "target_not_foreground_background_fallback",
+                        )
                         continue
                     raise
                 if fatal_target_failure:

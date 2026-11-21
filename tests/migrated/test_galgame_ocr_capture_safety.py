@@ -277,7 +277,10 @@ def test_pixel_backends_discard_untrusted_capture_before_or_after_api(
 
 
 @pytest.mark.parametrize("marker", [_PRE_CAPTURE_MARKER, _POST_CAPTURE_MARKER])
-def test_foreground_capture_error_terminates_pixel_backend_fallback(marker: str) -> None:
+def test_foreground_capture_error_falls_back_to_printwindow(marker: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Потеря foreground у pixel-бэкенда (несмарт-режим) теперь рерутит в
+    PrintWindow, а не роняет capture_failed: OCR обязан читать окно в фоне."""
+
     class _RejectedBackend:
         kind = "dxcam"
 
@@ -300,14 +303,80 @@ def test_foreground_capture_error_terminates_pixel_backend_fallback(marker: str)
             self.calls += 1
             return "unsafe-frame"
 
+    class _PrintWindowBackend:
+        kind = "printwindow"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def is_available(self) -> bool:
+            return True
+
+        def capture_frame(self, _target, _profile):
+            self.calls += 1
+            return "printwindow-frame"
+
+    monkeypatch.setattr(sys, "platform", "win32")
     fallback = _FallbackBackend()
+    printwindow = _PrintWindowBackend()
     backend = Win32CaptureBackend(selection="dxcam")
     backend._backends = [_RejectedBackend(), fallback]
+    backend._printwindow_backend = printwindow
 
-    with pytest.raises(RuntimeError, match=marker):
-        backend.capture_frame(_target(), OcrCaptureProfile())
+    frame = backend.capture_frame(_target(foreground=False), OcrCaptureProfile())
 
+    assert frame == "printwindow-frame"
     assert fallback.calls == 0
+    assert printwindow.calls == 1
+    assert backend.last_backend_kind == "printwindow"
+    assert backend.last_capture_content_trusted is True
+
+
+@pytest.mark.parametrize("selection", ["auto", "dxcam", "mss", "pyautogui"])
+def test_non_smart_occluded_capture_error_does_not_fallback_to_printwindow(
+    monkeypatch: pytest.MonkeyPatch, selection: str
+) -> None:
+    """Явная окклюзия в несмарт-режимах — жёсткая ошибка качества кадра:
+    фолбэк в PrintWindow запрещён (смысл — не читать чужие пиксели как свои).
+    Для `smart` рерут при окклюзии намеренный: см.
+    test_smart_post_capture_occlusion_reroutes_to_printwindow."""
+
+    class _PixelBackend:
+        kind = "dxcam"
+
+        def is_available(self) -> bool:
+            return True
+
+        def capture_frame(self, _target, _profile):
+            raise RuntimeError(
+                "dxcam: capture_region_occluded_by_other_window"
+            )
+
+    class _PrintWindowBackend:
+        kind = "printwindow"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def is_available(self) -> bool:
+            return True
+
+        def capture_frame(self, _target, _profile):
+            self.calls += 1
+            return "printwindow-frame"
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    printwindow = _PrintWindowBackend()
+    backend = Win32CaptureBackend(selection=selection)
+    backend._backends = [_PixelBackend()]
+    backend._printwindow_backend = printwindow
+
+    with pytest.raises(
+        RuntimeError, match="capture_region_occluded_by_other_window"
+    ):
+        backend.capture_frame(_target(foreground=True), OcrCaptureProfile())
+
+    assert printwindow.calls == 0
 
 
 @pytest.mark.parametrize("marker", [_PRE_CAPTURE_MARKER, _POST_CAPTURE_MARKER])

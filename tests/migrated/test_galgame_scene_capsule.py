@@ -209,6 +209,74 @@ async def test_first_stable_event_submits_capsule_without_game_llm(tmp_path: Pat
 
 @pytest.mark.asyncio
 @pytest.mark.plugin_unit
+async def test_narrator_mode_capsule_pushes_narration_and_scene_delta(
+    tmp_path: Path,
+) -> None:
+    """1c: в narrator-режиме новая стабильная реплика сразу идёт в капсулу:
+    narration (ai_behavior="respond" → ядро ответит и озвучит) + scene_delta
+    (ai_behavior="read" → только контекст LLM, без proactive-ответа)."""
+    plugin_dir, bridge_root = _make_plugin_dirs(tmp_path)
+    ctx = _Ctx(plugin_dir, _make_effective_config(bridge_root))
+    gateway = _FakeLLMGateway(
+        narrate_payload={"narration": "Первая реплика", "degraded": False}
+    )
+    agent = GameLLMAgent(
+        plugin=GalgameBridgePlugin(ctx),
+        logger=_Logger(),
+        llm_gateway=gateway,
+        host_adapter=_FakeHostAdapter(),
+    )
+    line = _summary_test_line("scene-a", 1)
+    shared = _shared_state(
+        mode="narrator",
+        last_seq=1,
+        snapshot=_session_state(
+            speaker=str(line["speaker"]),
+            text=str(line["text"]),
+            scene_id="scene-a",
+            line_id=str(line["line_id"]),
+            ts=str(line["ts"]),
+        ),
+        history_events=[_summary_test_line_event("scene-a", 1, seq=1)],
+        history_lines=[line],
+    )
+
+    await agent.tick(shared)
+    await agent.tick(shared)
+    await agent.drain_summary_tasks(timeout=1.0)
+
+    kinds = sorted(item["metadata"]["kind"] for item in ctx.pushed_messages)
+    assert "narration" in kinds
+    assert "scene_delta" in kinds
+    narration = next(
+        item
+        for item in ctx.pushed_messages
+        if item["metadata"]["kind"] == "narration"
+    )
+    # v2-пуш: текст лежит в parts, контент-событие формируется из
+    # LLM-фильтрованной наррации.
+    def _parts_text(item):
+        return "".join(
+            str(part.get("text") or "") for part in (item.get("parts") or [])
+        )
+
+    # Агентный пайплайн: событие ушло с ai_behavior="respond",
+    # текст — через LLM-фильтр (нечего озвучивать сырой OCR-шум).
+    assert narration["ai_behavior"] == "respond"
+    assert "Первая реплика" in _parts_text(narration)
+    scene = next(
+        item
+        for item in ctx.pushed_messages
+        if item["metadata"]["kind"] == "scene_delta"
+    )
+    # scene_delta в narrator — пассивный контекст (ai_behavior="read"),
+    # без proactive-ответа ядра.
+    assert scene["ai_behavior"] == "read"
+    assert str(line["text"]) in _parts_text(scene)
+
+
+@pytest.mark.asyncio
+@pytest.mark.plugin_unit
 async def test_capsule_ignores_reader_private_binary_shared_state(
     tmp_path: Path,
 ) -> None:

@@ -108,6 +108,15 @@ class GalgameNarratorConfig:
     narrator_tts_model: str = "gemini-2.5-flash-preview-tts"
     narrator_tts_voice: str = "Leda"
     narrator_tts_api_key_env: str = "GOOGLE_API_KEY"
+    # Прямой TTS через ядро N.E.K.O (pipeline == "direct"):
+    # POST /api/game/{tts_game_type}/speak на main-сервере. Порт по умолчанию
+    # None — тогда берётся env NEKO_MAIN_SERVER_PORT (деф. 48911).
+    narrator_tts_api_port: int | None = None
+    narrator_tts_game_type: str = "galgame"
+    narrator_tts_lanlan_name: str = ""
+    narrator_tts_mirror_text: bool = True
+    narrator_tts_interrupt: bool = True
+    narrator_tts_timeout_seconds: float = 8.0
 
 
 @dataclass(slots=True)
@@ -263,6 +272,12 @@ class GalgameConfig:
         "narrator_tts_model": ("narrator", "narrator_tts_model"),
         "narrator_tts_voice": ("narrator", "narrator_tts_voice"),
         "narrator_tts_api_key_env": ("narrator", "narrator_tts_api_key_env"),
+        "narrator_tts_api_port": ("narrator", "narrator_tts_api_port"),
+        "narrator_tts_game_type": ("narrator", "narrator_tts_game_type"),
+        "narrator_tts_lanlan_name": ("narrator", "narrator_tts_lanlan_name"),
+        "narrator_tts_mirror_text": ("narrator", "narrator_tts_mirror_text"),
+        "narrator_tts_interrupt": ("narrator", "narrator_tts_interrupt"),
+        "narrator_tts_timeout_seconds": ("narrator", "narrator_tts_timeout_seconds"),
         "memory_reader_enabled": ("memory_reader", "memory_reader_enabled"),
         "memory_reader_textractor_path": ("memory_reader", "memory_reader_textractor_path"),
         "memory_reader_textractor_proxy": ("memory_reader", "memory_reader_textractor_proxy"),

@@ -2299,6 +2299,17 @@ class AgentSummaryMixin:
             scene_id=scene_id,
             route_id=route_id,
         )
+        capsule_mode = str(shared.get("mode") or "").strip().lower()
+        # narrator: scene_delta — только контекст для LLM-ассистента
+        # (ai_behavior="read" = passively ingested на следующий user-turn),
+        # без proactive-ответа и без озвучки: озвучивает только наррация.
+        scene_push_kwargs: dict[str, Any] = {}
+        if capsule_mode == "narrator":
+            scene_push_kwargs = {
+                "ai_behavior": "read",
+                "visibility": ["chat"],
+                "parts": [{"type": "text", "text": content}],
+            }
         submitted = await self._push_agent_message(
             shared,
             kind="scene_delta",
@@ -2314,6 +2325,7 @@ class AgentSummaryMixin:
             },
             coalesce_key=self._scene_capsule_coalesce_key(boundary_key),
             freshness_check=freshness_check,
+            **scene_push_kwargs,
         )
         if not submitted:
             return False
@@ -3450,7 +3462,14 @@ class AgentSummaryMixin:
         *,
         snapshot: dict[str, Any],
     ) -> None:
-        allow_capsule_delivery = self._should_push_scene(shared)
+        # narrator-режим: сцены сюда не пушим (mode_allows_scene_push), но
+        # нарратору капсула нужна — каждая новая стабильная реплика сразу
+        # уходит в пайплайн озвучки (push_policy=selective_scene_only),
+        # без ожидания смены сцены.
+        mode = str(shared.get("mode") or "").strip().lower()
+        allow_capsule_delivery = self._should_push_scene(shared) or (
+            mode == "narrator" and bool(shared.get("push_notifications"))
+        )
         if not allow_capsule_delivery:
             self._summary_debug["gate_blocked"] = {
                 "gate": "should_push_scene",

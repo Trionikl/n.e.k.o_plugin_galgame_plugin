@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import os
 from collections import deque
 from typing import Any, Mapping
 
@@ -11,6 +12,65 @@ from typing import Any, Mapping
 _NARRATOR_ALLOWED_MODES = frozenset({"narrator", "companion", "choice_advisor", "silent"})
 # Режимы, при которых озвучивание через TTS блокируется (только лог/субтитры).
 _NARRATOR_QUIET_MODES = frozenset({"silent", "quiet"})
+
+# Реальный TTS-эндпоинт ядра N.E.K.O: POST /api/game/{game_type}/speak на
+# main-сервере (main_routers/game_router/runtime.py, game_project_speak).
+# allow_pre_route=True — route/start не нужен; персонаж берётся по
+# lanlan_name (или текущий по умолчанию). CSRF-проверки у эндпоинта нет,
+# Origin не нужен (httpx не шлёт Origin — нативный клиент).
+_NARRATOR_TTS_PATH_TEMPLATE = "/api/game/{game_type}/speak"
+_NARRATOR_TTS_DEFAULT_PORT = 48911
+
+
+def _narrator_tts_url(conf: dict[str, Any]) -> str:
+    port = conf.get("tts_api_port")
+    if not port:
+        try:
+            port = int(str(os.environ.get("NEKO_MAIN_SERVER_PORT") or "").strip() or 0)
+        except (TypeError, ValueError):
+            port = 0
+    if not port:
+        port = _NARRATOR_TTS_DEFAULT_PORT
+    game_type = str(conf.get("tts_game_type") or "galgame").strip().lower() or "galgame"
+    return f"http://127.0.0.1:{port}" + _NARRATOR_TTS_PATH_TEMPLATE.format(game_type=game_type)
+
+
+async def _narrator_direct_tts_speak(conf: dict[str, Any], line: str) -> tuple[bool, str]:
+    """Прямой вызов TTS ядра N.E.K.O. Возвращает (ok, detail).
+
+    Любое исключение (нет сети, сервер не поднят, 4xx/5xx) НЕ роняет
+    конвейер: субтитры-пуш уходит в любом случае, а здесь — только деталь.
+    """
+    import httpx  # lazy: прямой пайплайн — опциональная функция
+
+    url = _narrator_tts_url(conf)
+    payload: dict[str, Any] = {
+        "line": line,
+        "mirror_text": bool(conf.get("tts_mirror_text", True)),
+        "interrupt_audio": bool(conf.get("tts_interrupt", True)),
+    }
+    lanlan_name = str(conf.get("tts_lanlan_name") or "").strip()
+    if lanlan_name:
+        payload["lanlan_name"] = lanlan_name
+    timeout = float(conf.get("tts_timeout", 8.0) or 8.0)
+    try:
+        async with httpx.AsyncClient(
+            timeout=timeout,
+            proxy=None,
+            trust_env=False,
+        ) as client:
+            response = await client.post(url, json=payload)
+        if response.is_success:
+            try:
+                data = response.json()
+            except Exception:
+                data = {}
+            if isinstance(data, dict) and data.get("ok") is False:
+                return False, f"rejected: {str(data.get('reason') or data)[:160]}"
+            return True, f"queued (HTTP {response.status_code})"
+        return False, f"HTTP {response.status_code}: {response.text[:160]}"
+    except Exception as exc:  # noqa: BLE001 — сетевые сбои не фатальны
+        return False, f"{type(exc).__name__}: {exc}"
 
 
 def _narrator_to_monotonic(raw_ts: Any, now_mono: float) -> float:
@@ -68,6 +128,13 @@ class GalgameNarratorMixin:
             "direct_audio": bool(getattr(cfg, "narrator_direct_audio_enabled", False)),
             "tts_model": str(getattr(cfg, "narrator_tts_model", "gemini-2.5-flash-preview-tts") or ""),
             "tts_voice": str(getattr(cfg, "narrator_tts_voice", "Leda") or ""),
+            # Прямой TTS-пайплайн: настройки HTTP-вызова в ядро N.E.K.O.
+            "tts_api_port": getattr(cfg, "narrator_tts_api_port", None),
+            "tts_game_type": str(getattr(cfg, "narrator_tts_game_type", "galgame") or "galgame").strip().lower() or "galgame",
+            "tts_lanlan_name": str(getattr(cfg, "narrator_tts_lanlan_name", "") or "").strip(),
+            "tts_mirror_text": bool(getattr(cfg, "narrator_tts_mirror_text", True)),
+            "tts_interrupt": bool(getattr(cfg, "narrator_tts_interrupt", True)),
+            "tts_timeout": float(getattr(cfg, "narrator_tts_timeout_seconds", 8.0) or 8.0),
         }
 
     @staticmethod
@@ -101,7 +168,11 @@ class GalgameNarratorMixin:
         max_lines = conf.get("max_lines", 3)
         include_speaker = conf.get("include_speaker", True)
 
-        valid_lines: list[str] = []
+        # valid_lines: (sub_text, speak_text, speaker) — sub_text уходит в
+        # субтитры-пуш (speaker уже встроен, если include_speaker), speak_text
+        # — чистая реплика без «【speaker】»-рамки (для TTS/агента), speaker —
+        # для событийной строки в агентном пайплайне.
+        valid_lines: list[tuple[str, str, str]] = []
         for item in lines:
             if not isinstance(item, Mapping):
                 continue
@@ -112,100 +183,119 @@ class GalgameNarratorMixin:
             if ts > 0.0 and (now_mono - ts) > drop_after:
                 continue
             speaker = str(item.get("speaker") or "").strip()
-            if speaker and include_speaker:
-                formatted = f"【{speaker}】{text}"
-            else:
-                formatted = text
+            formatted = f"【{speaker}】{text}" if (speaker and include_speaker) else text
+            core = text
 
             h = hashlib.sha256(formatted.encode("utf-8")).hexdigest()[:16]
             hashes = self._ensure_narrator_hashes()
             if h in hashes:
                 continue
             hashes.append(h)
-            valid_lines.append(formatted)
+            valid_lines.append((formatted, core, speaker))
 
         if not valid_lines:
             return
 
         chunk = valid_lines[:max_lines]
-        combined = "\n".join(chunk)
+        combined = "\n".join(item[0] for item in chunk)
+        combined_core = "\n".join(item[1] for item in chunk)
+        speakers = list(dict.fromkeys(item[2] for item in chunk if item[2]))
 
-        # final_text — то, что реально уйдёт в синтезатор речи / субтитры.
-        final_text = combined
-        # llm_clean — признак того, что LLM вернул «реплик нет» (пусто).
-        llm_clean = False
-        if pipeline == "agent":
-            gateway = getattr(self, "_llm_gateway", None)
-            narrate = getattr(gateway, "narrate_line", None) if gateway is not None else None
-            if callable(narrate):
-                try:
-                    res = await narrate({"lines": chunk, "scene_id": scene_id})
-                    narration = str(res.get("narration") or "").strip()
-                    degraded = bool(res.get("degraded")) if isinstance(res, Mapping) else False
-                    if narration:
-                        # Передаём в TTS только чистый (отфильтрованный/
-                        # переведённый) текст, а не сырой OCR-снимок.
-                        final_text = narration
-                    else:
-                        # LLM решил, что в кадре только UI-шум/мусор — реплику
-                        # не озвучиваем и не выжимаем в субтитры.
-                        llm_clean = True
-                        self._narrator_trace(
-                            "agent pipeline: no clean dialogue after LLM filter, skipping narration"
-                        )
-                    if degraded:
-                        self._narrator_trace(
-                            "agent pipeline: narrate_line degraded to raw lines "
-                            "(LLM unavailable); using raw dialogue as fallback"
-                        )
-                except asyncio.TimeoutError:
-                    # Честный лог таймаута вместо проглатывания.
-                    self._narrator_warning(
-                        "narrate_line timed out; falling back to raw OCR text"
-                    )
-                except Exception as exc:
-                    self._narrator_warning(
-                        f"narrate_line failed: {type(exc).__name__}: {exc}"
-                    )
-        # Для «direct» LLM не вызывается: озвучиваем как есть, но UI-шум
-        # всё равно отсеиваем базовым фильтром мусора.
-        elif pipeline == "direct":
-            final_text = self._narrator_strip_ui_noise(combined)
-            if not final_text.strip():
+        if pipeline == "direct":
+            # Прямой TTS: LLM не участвует, UI-шум отсекает офлайн-фильтр,
+            # озвучка — реальный HTTP-вызов в ядро N.E.K.O
+            # (POST /api/game/{game_type}/speak). Пуш субтитров идёт в любом
+            # случае; сбой TTS только логируется.
+            clean = self._narrator_strip_ui_noise(combined_core)
+            if not clean.strip():
                 self._narrator_trace(
                     "direct pipeline: only UI noise detected, skipping narration"
                 )
-                llm_clean = True
-
-        if not final_text.strip() or llm_clean:
+                return
+            metadata = {
+                "context_type": "galgame_narration",
+                "tts_pipeline": pipeline,
+                "narration_quiet": quiet,
+            }
+            if not quiet:
+                speak_fn = getattr(self, "_narrator_direct_tts_speak", None)
+                if not callable(speak_fn):
+                    speak_fn = _narrator_direct_tts_speak
+                try:
+                    ok, detail = await speak_fn(self._narrator_config(), clean)
+                except Exception as exc:  # noqa: BLE001 — не роняем пуш
+                    ok, detail = False, f"{type(exc).__name__}: {exc}"
+                metadata["tts_status"] = "sent" if ok else "failed"
+                metadata["tts_detail"] = str(detail or "")[:200]
+                self._narrator_trace(
+                    f"[direct_tts] {'OK' if ok else 'FAIL'} {detail}"
+                )
+            await self._push_agent_message(
+                shared,
+                kind="narration",
+                content=clean,
+                scene_id=scene_id,
+                route_id=route_id,
+                priority=7,
+                metadata=metadata,
+            )
+            self._narrator_trace(
+                f"narration pushed pipeline={pipeline} mode={mode or 'narrator'} "
+                f"quiet={quiet} chars={len(clean)}"
+            )
             return
 
-        # Тихий режим: реплика уходит в лог/субтитры, но флаги синтеза речи
-        # глушим, чтобы ядро N.E.K.O не озвучивало.
-        speak_audio = (not quiet) and pipeline in {"direct", "agent"}
+        # pipeline == "agent": реплика передаётся LLM-ассистенту ядра N.E.K.O
+        # как событие «[Игра] Спикер: Текст» с ai_behavior="respond" — ассистент
+        # сам отвечает и озвучивает (proactive-канал). LLM-фильтр narrate_line
+        # сначала очищает UI-мусор и переводит EN→RU; пустая наррация = «в кадре
+        # только шум» — событие не шлём.
+        clean_narration = combined_core
+        gateway = getattr(self, "_llm_gateway", None)
+        narrate = getattr(gateway, "narrate_line", None) if gateway is not None else None
+        if callable(narrate):
+            try:
+                res = await narrate({"lines": combined_core.split("\n"), "scene_id": scene_id})
+                narration = str(res.get("narration") or "").strip()
+                degraded = bool(res.get("degraded")) if isinstance(res, Mapping) else False
+                if narration:
+                    clean_narration = narration
+                else:
+                    self._narrator_trace(
+                        "agent pipeline: no clean dialogue after LLM filter, skipping narration"
+                    )
+                    return
+                if degraded:
+                    self._narrator_trace(
+                        "agent pipeline: narrate_line degraded to raw lines "
+                        "(LLM unavailable); using raw dialogue as fallback"
+                    )
+            except asyncio.TimeoutError:
+                self._narrator_warning(
+                    "narrate_line timed out; falling back to raw OCR text"
+                )
+            except Exception as exc:
+                self._narrator_warning(
+                    f"narrate_line failed: {type(exc).__name__}: {exc}"
+                )
+        event_text = f"[Игра] {speakers[0]}: {clean_narration}" if speakers else f"[Игра] {clean_narration}"
         await self._push_agent_message(
             shared,
             kind="narration",
-            content=final_text,
+            content=event_text,
             scene_id=scene_id,
             route_id=route_id,
             priority=7,
             metadata={
                 "context_type": "galgame_narration",
                 "tts_pipeline": pipeline,
-                # Прямые флаги синтеза для ядра N.E.K.O: при quiet они false,
-                # тогда реплика рендерится как текст (субтитры/лог), но TTS не
-                # вызывается.
-                "speak": speak_audio,
-                "tts": speak_audio,
-                "tts_speak": speak_audio,
-                "audio": speak_audio,
                 "narration_quiet": quiet,
             },
+            ai_behavior="respond" if not quiet else "read",
         )
         self._narrator_trace(
-            f"narration pushed pipeline={pipeline} mode={mode or 'narrator'} "
-            f"speak={speak_audio} quiet={quiet} chars={len(final_text)}"
+            f"narration pushed pipeline=agent mode={mode or 'narrator'} "
+            f"quiet={quiet} chars={len(clean_narration)}"
         )
 
     def _narrator_trace(self, message: str) -> None:
