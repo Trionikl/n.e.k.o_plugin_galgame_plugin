@@ -7451,97 +7451,133 @@ function readProfileNumber(id, label) {
   return value;
 }
 
-async function saveOcrCaptureProfile() {
-  try {
-    const processName = document.getElementById('ocrProfileProcessInput').value.trim();
-    const stage = document.getElementById('ocrProfileStageSelect').value || 'default';
-    const saveScope = normalizeCaptureProfileSaveScope(
-      document.getElementById('ocrProfileSaveScopeSelect').value,
-    );
-    const leftInsetRatio = readProfileNumber('ocrProfileLeftInput', 'left_inset_ratio');
-    const rightInsetRatio = readProfileNumber('ocrProfileRightInput', 'right_inset_ratio');
-    const topRatio = readProfileNumber('ocrProfileTopInput', 'top_ratio');
-    const bottomInsetRatio = readProfileNumber('ocrProfileBottomInput', 'bottom_inset_ratio');
-    const payload = await callPlugin('galgame_set_ocr_capture_profile', {
-      process_name: processName,
-      stage,
-      save_scope: saveScope,
-      left_inset_ratio: leftInsetRatio,
-      right_inset_ratio: rightInsetRatio,
-      top_ratio: topRatio,
-      bottom_inset_ratio: bottomInsetRatio,
-      clear: false,
-    });
-    const gamePresetSelect = document.getElementById('ocrProfileGamePresetSelect');
-    if (gamePresetSelect) {
-      gamePresetSelect.value = 'auto';
+function withButtonPending(button, fn) {
+  return async (...args) => {
+    if (button) {
+      if (button.disabled) {
+        return;
+      }
+      button.disabled = true;
+      button.classList.add('is-pending');
     }
-    setFlash(payload.summary || uiT('ui.flash.ocr_profile_saved', 'Калибровка снимка OCR сохранена'), 'success');
-    await refreshAll({ preserveFlash: true, forceInsights: true });
-  } catch (error) {
-    setFlash(error instanceof Error ? error.message : String(error), 'error');
-  }
+    try {
+      await fn(...args);
+    } finally {
+      if (button) {
+        button.disabled = false;
+        button.classList.remove('is-pending');
+      }
+    }
+  };
+}
+
+async function saveOcrCaptureProfile() {
+  await withButtonPending(document.getElementById('ocrProfileSaveBtn'), async () => {
+    try {
+      const processName = document.getElementById('ocrProfileProcessInput').value.trim();
+      const stage = document.getElementById('ocrProfileStageSelect').value || 'default';
+      const saveScope = normalizeCaptureProfileSaveScope(
+        document.getElementById('ocrProfileSaveScopeSelect').value,
+      );
+      const leftInsetRatio = readProfileNumber('ocrProfileLeftInput', 'left_inset_ratio');
+      const rightInsetRatio = readProfileNumber('ocrProfileRightInput', 'right_inset_ratio');
+      const topRatio = readProfileNumber('ocrProfileTopInput', 'top_ratio');
+      const bottomInsetRatio = readProfileNumber('ocrProfileBottomInput', 'bottom_inset_ratio');
+      const payload = await callPlugin('galgame_set_ocr_capture_profile', {
+        process_name: processName,
+        stage,
+        save_scope: saveScope,
+        left_inset_ratio: leftInsetRatio,
+        right_inset_ratio: rightInsetRatio,
+        top_ratio: topRatio,
+        bottom_inset_ratio: bottomInsetRatio,
+        clear: false,
+      });
+      const gamePresetSelect = document.getElementById('ocrProfileGamePresetSelect');
+      if (gamePresetSelect) {
+        gamePresetSelect.value = 'auto';
+      }
+      setFlash(payload.summary || uiT('ui.flash.ocr_profile_saved', 'Калибровка снимка OCR сохранена'), 'success');
+      await refreshAll({ preserveFlash: true, forceInsights: true });
+    } catch (error) {
+      setFlash(error instanceof Error ? error.message : String(error), 'error');
+    }
+  });
 }
 
 async function clearOcrCaptureProfile() {
-  try {
-    const processName = document.getElementById('ocrProfileProcessInput').value.trim();
+  await withButtonPending(document.getElementById('ocrProfileClearBtn'), async () => {
+    try {
+      if (!window.confirm(uiT('ui.confirm.ocr_profile_clear', 'Очистить калибровку снимка OCR? Действие нельзя отменить.'))) {
+        return;
+      }
+      const processName = document.getElementById('ocrProfileProcessInput').value.trim();
     const stage = document.getElementById('ocrProfileStageSelect').value || 'default';
     const saveScope = normalizeCaptureProfileSaveScope(
       document.getElementById('ocrProfileSaveScopeSelect').value,
     );
-    const payload = await callPlugin('galgame_set_ocr_capture_profile', {
-      process_name: processName,
-      stage,
-      save_scope: saveScope,
-      clear: true,
-    });
-    setFlash(payload.summary || uiT('ui.flash.ocr_profile_cleared', 'Калибровка снимка OCR очищена'), 'success');
-    await refreshAll({ preserveFlash: true, forceInsights: true });
-  } catch (error) {
-    setFlash(error instanceof Error ? error.message : String(error), 'error');
-  }
+      const payload = await callPlugin('galgame_set_ocr_capture_profile', {
+        process_name: processName,
+        stage,
+        save_scope: saveScope,
+        clear: true,
+      });
+      setFlash(payload.summary || uiT('ui.flash.ocr_profile_cleared', 'Калибровка снимка OCR очищена'), 'success');
+      await refreshAll({ preserveFlash: true, forceInsights: true });
+    } catch (error) {
+      setFlash(error instanceof Error ? error.message : String(error), 'error');
+    }
+  });
 }
 
 async function autoRecalibrateOcrDialogueProfile() {
-  try {
-    const payload = await callPlugin('galgame_auto_recalibrate_ocr_dialogue_profile', {});
-    const sampleText = String(payload.sample_text || '').trim();
-    const summary = payload.summary || uiT('ui.flash.ocr_dialogue_auto_recalibrated', 'Область диалога OCR автоматически перекалибрована');
-    setFlash(sampleText ? `${summary} | ${sampleText}` : summary, 'success');
-    const saveScopeSelect = document.getElementById('ocrProfileSaveScopeSelect');
-    saveScopeSelect.value = 'window_bucket';
-    await refreshAll({ preserveFlash: true, forceInsights: true });
-  } catch (error) {
-    setFlash(error instanceof Error ? error.message : String(error), 'error');
-  }
+  await withButtonPending(document.getElementById('ocrProfileAutoRecalibrateBtn'), async () => {
+    try {
+      const payload = await callPlugin('galgame_auto_recalibrate_ocr_dialogue_profile', {});
+      const sampleText = String(payload.sample_text || '').trim();
+      const summary = payload.summary || uiT('ui.flash.ocr_dialogue_auto_recalibrated', 'Область диалога OCR автоматически перекалибрована');
+      setFlash(sampleText ? `${summary} | ${sampleText}` : summary, 'success');
+      const saveScopeSelect = document.getElementById('ocrProfileSaveScopeSelect');
+      saveScopeSelect.value = 'window_bucket';
+      await refreshAll({ preserveFlash: true, forceInsights: true });
+    } catch (error) {
+      setFlash(error instanceof Error ? error.message : String(error), 'error');
+    }
+  });
 }
 
 async function applyRecommendedOcrCaptureProfile() {
-  try {
-    const autoApplyInput = document.getElementById('ocrProfileAutoApplyRecommendedInput');
-    const payload = await callPlugin('galgame_apply_recommended_ocr_capture_profile', {
-      confirm: true,
-      enable_auto_apply: Boolean(autoApplyInput?.checked),
-      allow_manual_override: false,
-    });
-    setFlash(payload.summary || uiT('ui.flash.ocr_recommended_profile_applied', 'Рекомендуемая калибровка снимка OCR применена'), 'success');
-    await refreshAll({ preserveFlash: true, forceInsights: true });
-  } catch (error) {
-    setFlash(error instanceof Error ? error.message : String(error), 'error');
-  }
+  await withButtonPending(document.getElementById('ocrProfileApplyRecommendedBtn'), async () => {
+    try {
+      const autoApplyInput = document.getElementById('ocrProfileAutoApplyRecommendedInput');
+      const payload = await callPlugin('galgame_apply_recommended_ocr_capture_profile', {
+        confirm: true,
+        enable_auto_apply: Boolean(autoApplyInput?.checked),
+        allow_manual_override: false,
+      });
+      setFlash(payload.summary || uiT('ui.flash.ocr_recommended_profile_applied', 'Рекомендуемая калибровка снимка OCR применена'), 'success');
+      await refreshAll({ preserveFlash: true, forceInsights: true });
+    } catch (error) {
+      setFlash(error instanceof Error ? error.message : String(error), 'error');
+    }
+  });
 }
 
 async function rollbackOcrCaptureProfileRecommendation() {
-  try {
-    const payload = await callPlugin('galgame_rollback_ocr_capture_profile', {
-      confirm: true,
-    });
-    setFlash(payload.summary || uiT('ui.flash.ocr_recommended_profile_rolled_back', 'Рекомендуемая калибровка снимка OCR откачена'), 'success');
-    await refreshAll({ preserveFlash: true, forceInsights: true });
-  } catch (error) {
-    setFlash(error instanceof Error ? error.message : String(error), 'error');
-  }
+  await withButtonPending(document.getElementById('ocrProfileRollbackBtn'), async () => {
+    try {
+      if (!window.confirm(uiT('ui.confirm.ocr_profile_rollback', 'Откатить рекомендуемую калибровку снимка OCR? Действие нельзя отменить.'))) {
+        return;
+      }
+      const payload = await callPlugin('galgame_rollback_ocr_capture_profile', {
+        confirm: true,
+      });
+      setFlash(payload.summary || uiT('ui.flash.ocr_recommended_profile_rolled_back', 'Рекомендуемая калибровка снимка OCR откачена'), 'success');
+      await refreshAll({ preserveFlash: true, forceInsights: true });
+    } catch (error) {
+      setFlash(error instanceof Error ? error.message : String(error), 'error');
+    }
+  });
 }
 
 async function refreshMemoryProcesses({ includeUnknown = true, silent = false } = {}) {
@@ -7561,10 +7597,22 @@ async function refreshMemoryProcesses({ includeUnknown = true, silent = false } 
   }
 }
 
+function bringModalToFront() {
+  // Ограничение: у плагина нет SDK API для TopMost окна хоста,
+  // поэтому пробуем вернуть фокус странице и уведомить родительское окно.
+  try {
+    window.focus();
+    window.parent?.postMessage('neko-ui-topmost', '*');
+  } catch (error) {
+    console.warn('[galgame_plugin ui] bringModalToFront failed', error);
+  }
+}
+
 async function openMemoryProcessModal() {
   const modal = document.getElementById('memoryProcessModal');
   const modalList = document.getElementById('memoryProcessList');
   modal.hidden = false;
+  bringModalToFront();
   renderPreservingScroll(modalList, () => {
     modalList.className = 'stack-list scroll-region empty-state window-candidate-list';
     modalList.textContent = uiT('ui.memory.loading_processes', 'Загрузка доступных процессов...');
@@ -7649,6 +7697,7 @@ async function openOcrWindowModal() {
   const modal = document.getElementById('ocrWindowModal');
   const modalList = document.getElementById('ocrWindowList');
   modal.hidden = false;
+  bringModalToFront();
   renderPreservingScroll(modalList, () => {
     modalList.className = 'stack-list scroll-region empty-state window-candidate-list';
     modalList.textContent = uiT('ui.ocr.window.loading_windows', 'Загрузка доступных игровых окон...');

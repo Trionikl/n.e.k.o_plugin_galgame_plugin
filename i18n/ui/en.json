@@ -701,6 +701,8 @@
   "ui.flash.ocr_dialogue_auto_recalibrated": "OCR dialogue region auto-recalibrated",
   "ui.flash.ocr_recommended_profile_applied": "Recommended OCR screenshot calibration applied",
   "ui.flash.ocr_recommended_profile_rolled_back": "Recommended OCR screenshot calibration rolled back",
+  "ui.confirm.ocr_profile_clear": "Clear the OCR screenshot calibration? This action cannot be undone.",
+  "ui.confirm.ocr_profile_rollback": "Roll back the recommended OCR screenshot calibration? This action cannot be undone.",
   "ui.memory.loading_processes": "Loading available processes...",
   "ui.memory.target_process": "target process",
   "ui.flash.memory_process_refresh_failed": "Memory Reader process list refresh failed. Try again later.",
