@@ -694,7 +694,42 @@ class ObserveMixin:
         self._runtime.foreground_refresh_detail = detail
         self._runtime.foreground_hwnd = max(0, int(foreground_hwnd or 0))
         self._runtime.target_hwnd = max(0, int(target_hwnd or 0))
+        self._trace_foreground_state_transitions(target, detail)
         return self._runtime.to_dict()
+
+    def _trace_foreground_state_transitions(self, target, detail: str) -> None:
+        """Trace-лог сбоев/смен фокуса целевого окна (только при переходе состояний)."""
+        try:
+            present = target is not None
+            foreground = bool(present and self._runtime.input_target_foreground)
+            prev_present = getattr(self, "_trace_prev_target_present", None)
+            prev_foreground = getattr(self, "_trace_prev_target_foreground", None)
+            self._trace_prev_target_present = present
+            self._trace_prev_target_foreground = foreground
+            if prev_present is None:
+                return
+            from .trace_log import trace as _trace_log_write
+
+            if not present and prev_present:
+                _trace_log_write(
+                    "CAPTURE",
+                    "Целевое окно не найдено (захват заблокирован)",
+                    {"reason": "target_missing", "detail": str(detail or "")[:120]},
+                )
+            elif present and foreground != prev_foreground:
+                _trace_log_write(
+                    "FOCUS",
+                    "Целевое окно получило фокус"
+                    if foreground
+                    else "Целевое окно ушло с фокуса (окно не активно)",
+                    {
+                        "foreground": foreground,
+                        "window": str(getattr(target, "title", "") or "")[:80],
+                        "process": str(getattr(target, "process_name", "") or "")[:80],
+                    },
+                )
+        except Exception:
+            pass
 
 
     def _foreground_refresh_target(self) -> tuple[DetectedGameWindow | None, str]:

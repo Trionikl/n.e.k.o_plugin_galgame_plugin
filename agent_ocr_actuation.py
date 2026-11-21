@@ -154,14 +154,15 @@ class AgentOcrActuationMixin:
         )
         if context_state in {"observed", "stable"} or snapshot.get("text") or snapshot.get("line_id"):
             self._set_ocr_capture_diagnostic(
-                "input_advance_unconfirmed: 本地点击已发送，但 OCR 仍停在同一句台词；"
-                "可能是游戏窗口没有接收输入、被其他窗口遮挡/抢焦点、点击点未命中对白区，"
-                "或当前画面不是可推进对白。已暂停盲目推进，请切回/置顶游戏窗口后再继续。"
+                "input_advance_unconfirmed: Локальный клик отправлен, но OCR остаётся на той же реплике; "
+                "возможно, окно игры не принимает ввод, закрыто другим окном/потеряло фокус, "
+                "точка клика не попала в область диалога, либо на экране не диалог. "
+                "Слепое продвижение приостановлено — переключитесь/закрепите окно игры, чтобы продолжить."
             )
         else:
             self._set_ocr_capture_diagnostic(
-                "ocr_context_unavailable: 连续本地推进后没有 OCR observed，"
-                "请检查截图区、目标窗口或当前画面是否为普通对白"
+                "ocr_context_unavailable: После серии локальных продвижений нет OCR observed; "
+                "проверьте область снятия, целевое окно или является ли текущий экран обычным диалогом"
             )
         return self._ocr_capture_diagnostic
 
@@ -185,8 +186,8 @@ class AgentOcrActuationMixin:
         context_state = str((runtime or {}).get("ocr_context_state") or "") if isinstance(runtime, dict) else ""
         if context_state in {"poll_not_running", "capture_failed", "diagnostic_required", "stale_capture_backend"}:
             self._set_ocr_capture_diagnostic(
-                f"ocr_context_unavailable: OCR context_state={context_state}，"
-                "暂停普通推进并等待截图/OCR 恢复"
+                f"ocr_context_unavailable: OCR context_state={context_state}; "
+                "обычное продвижение приостановлено, ждём восстановления захвата/OCR"
             )
             return True
         if snapshot.get("text") or snapshot.get("line_id"):
@@ -379,13 +380,13 @@ class AgentOcrActuationMixin:
         process_name = str(
             runtime.get("process_name")
             or runtime.get("effective_process_name")
-            or "目标游戏"
+            or "Игровой процесс"
         )
         title = str(runtime.get("window_title") or runtime.get("effective_window_title") or "")
         target = f"{process_name} / {title}" if title else process_name
         return (
-            f"target_window_not_foreground: 已暂停 Agent 自动推进；当前目标窗口不是前台窗口（{target}）。"
-            "为避免抢焦点或后台误输入，请切回/置顶游戏窗口后继续。"
+            f"target_window_not_foreground: Автопродвижение агента приостановлено: "
+            f"целевое окно не активно ({target}). Переключитесь на окно игры для продолжения."
         )
 
     def _ocr_advance_observation_window(self, shared: dict[str, Any]) -> float:

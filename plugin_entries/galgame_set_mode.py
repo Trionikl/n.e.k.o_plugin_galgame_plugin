@@ -15,6 +15,7 @@ from ._common import (
     _log_plugin_noncritical,
     _normalize_reader_mode,
     _pending_data_source_for_reader_mode,
+    _trace_log_write,
     json_copy,
     mode_allows_agent_actuation,
     plugin_entry,
@@ -229,6 +230,20 @@ class _GalgameSetModeMixin:
         ):
             self.request_ocr_after_advance_capture(reason="mode_change_to_read_only")
         self._start_background_bridge_poll()
+        try:
+            _trace_log_write(
+                "UI",
+                f"Смена режима: {old_mode or '—'} -> {mode}",
+                {
+                    "old_mode": old_mode,
+                    "mode": mode,
+                    "advance_speed": str(getattr(self._state, "advance_speed", "")),
+                    "reader_mode": str(getattr(self._cfg, "reader_mode", "")),
+                    "push_notifications": bool(getattr(self._state, "push_notifications", False)),
+                },
+            )
+        except Exception:
+            pass
 
         # При входе в choice_advisor автоматически включаем OCR fast loop; при выходе отключаем только авто-включённый.
         if mode == MODE_CHOICE_ADVISOR and old_mode != MODE_CHOICE_ADVISOR:

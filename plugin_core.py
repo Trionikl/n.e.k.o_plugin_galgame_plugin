@@ -98,6 +98,7 @@ from .models import (
     STORE_RAPIDOCR_OCR_VERSION,
     STORE_READER_MODE,
     STORE_SESSION_ID,
+    STORE_TRACE_LOGGING_ENABLED,
     STORE_TTS_OUTPUT_PIPELINE,
     build_ocr_capture_profile_bucket_key,
     compute_ocr_window_aspect_ratio,
@@ -156,6 +157,7 @@ from .plugin_entries.galgame_import_character_data import _GalgameImportCharacte
 from .plugin_entries.galgame_install_textractor import _GalgameInstallTextractorMixin
 from .plugin_entries.galgame_list_memory_reader_processes import _GalgameListMemoryReaderProcessesMixin
 from .plugin_entries.galgame_list_ocr_windows import _GalgameListOcrWindowsMixin
+from .plugin_entries.galgame_log_trace import _GalgameLogTraceMixin
 from .plugin_entries.galgame_open_ui import _GalgameOpenUiMixin
 from .plugin_entries.galgame_rollback_ocr_capture_profile import _GalgameRollbackOcrCaptureProfileMixin
 from .plugin_entries.galgame_set_character_mode import _GalgameSetCharacterModeMixin
@@ -239,6 +241,11 @@ from .session_lifecycle import (
 )
 from .state import GalgameSharedState as GalgameSharedState
 from .state import build_initial_state
+from .trace_log import (
+    initialize_trace_logger,
+    is_trace_logging_enabled,
+    trace as _trace_log_write,
+)
 from .store import GalgameStore
 from .textractor_support import install_textractor as install_textractor
 from .ui_api import build_open_ui_payload as build_open_ui_payload
@@ -289,6 +296,7 @@ class GalgamePlugin(
     _GalgameInstallTextractorMixin,
     _GalgameListMemoryReaderProcessesMixin,
     _GalgameListOcrWindowsMixin,
+    _GalgameLogTraceMixin,
     _GalgameOpenUiMixin,
     _GalgameRollbackOcrCaptureProfileMixin,
     _GalgameSetCharacterModeMixin,
@@ -342,6 +350,20 @@ class GalgamePlugin(
         self._persist = GalgameStore(
             self.data_path("galgame_store.json"),
             self.logger,
+        )
+        # Сквозной trace-лог: файл в static/ (раздаётся UI-прокси ядра),
+        # флаг trace_logging_enabled — в памяти плагина (по умолчанию false).
+        # Путь через __file__: static/ — сосед плагин-паккета и в рантайме,
+        # и в тестовом чекауте (в стабах нет надёжного plugin_dir).
+        initialize_trace_logger(
+            Path(__file__).resolve().parent / "static" / "galgame_trace.log",
+            persist=self._persist,
+            flag_key=STORE_TRACE_LOGGING_ENABLED,
+        )
+        _trace_log_write(
+            "STARTUP",
+            "Плагин запущен",
+            {"trace_logging_enabled": is_trace_logging_enabled()},
         )
         self._config_service = GalgamePluginConfigService(self)
         self._host_agent_adapter: HostAgentAdapter | None = None
@@ -739,21 +761,21 @@ class GalgamePlugin(
     @staticmethod
     def _ocr_capture_scope_label(save_scope: str) -> str:
         if save_scope == OCR_CAPTURE_PROFILE_SAVE_SCOPE_WINDOW_BUCKET:
-            return "当前窗口分辨率"
-        return "进程通用回退"
+            return "Разрешение текущего окна"
+        return "Резерв процесса"
 
     @staticmethod
     def _ocr_capture_stage_label(stage: str) -> str:
         labels = {
-            OCR_CAPTURE_PROFILE_STAGE_DEFAULT: "通用区域",
-            OCR_CAPTURE_PROFILE_STAGE_DIALOGUE: "对白区",
-            OCR_CAPTURE_PROFILE_STAGE_MENU: "菜单区",
-            OCR_CAPTURE_PROFILE_STAGE_TITLE: "标题/主菜单",
-            OCR_CAPTURE_PROFILE_STAGE_SAVE_LOAD: "存读档",
-            OCR_CAPTURE_PROFILE_STAGE_CONFIG: "设置",
-            OCR_CAPTURE_PROFILE_STAGE_TRANSITION: "转场",
-            OCR_CAPTURE_PROFILE_STAGE_GALLERY: "回想/鉴赏",
-            OCR_CAPTURE_PROFILE_STAGE_MINIGAME: "小游戏",
+            OCR_CAPTURE_PROFILE_STAGE_DEFAULT: "Общая область",
+            OCR_CAPTURE_PROFILE_STAGE_DIALOGUE: "Область диалога",
+            OCR_CAPTURE_PROFILE_STAGE_MENU: "Область меню",
+            OCR_CAPTURE_PROFILE_STAGE_TITLE: "Титул/главное меню",
+            OCR_CAPTURE_PROFILE_STAGE_SAVE_LOAD: "Сохранение/загрузка",
+            OCR_CAPTURE_PROFILE_STAGE_CONFIG: "Настройки",
+            OCR_CAPTURE_PROFILE_STAGE_TRANSITION: "Переход",
+            OCR_CAPTURE_PROFILE_STAGE_GALLERY: "Воспоминания/галерея",
+            OCR_CAPTURE_PROFILE_STAGE_MINIGAME: "Мини-игра",
             OCR_CAPTURE_PROFILE_STAGE_GAME_OVER: "Game Over",
         }
         return labels.get(stage, stage)
@@ -792,7 +814,7 @@ class GalgamePlugin(
         aspect_ratio = 0.0
         if normalized_scope == OCR_CAPTURE_PROFILE_SAVE_SCOPE_WINDOW_BUCKET:
             if resolved_width <= 0 or resolved_height <= 0:
-                raise ValueError("当前没有可用的 OCR 窗口尺寸，无法保存到当前窗口分辨率")
+                raise ValueError("Нет доступного размера OCR-окна, не могу сохранить в разрешение текущего окна")
             bucket_key = build_ocr_capture_profile_bucket_key(resolved_width, resolved_height).lower()
             aspect_ratio = compute_ocr_window_aspect_ratio(resolved_width, resolved_height)
         return {
@@ -904,14 +926,24 @@ class GalgamePlugin(
         stage_label = self._ocr_capture_stage_label(normalized_stage)
         if clear:
             payload["summary"] = (
-                f"OCR 截图校准已清空：{normalized_process_name} / {stage_label} / {scope_label}"
+                f"Калибровка OCR очищена: {normalized_process_name} / {stage_label} / {scope_label}"
                 + (f" / {bucket_key}" if bucket_key else "")
             )
         else:
             payload["summary"] = (
-                f"OCR 截图校准已保存：{normalized_process_name} / {stage_label} / {scope_label}"
+                f"Калибровка OCR сохранена: {normalized_process_name} / {stage_label} / {scope_label}"
                 + (f" / {bucket_key}" if bucket_key else "")
             )
+        _trace_log_write(
+            "UI",
+            payload["summary"],
+            {
+                "process": normalized_process_name,
+                "stage": normalized_stage,
+                "scope": resolved_scope,
+                "clear": bool(clear),
+            },
+        )
         payload["status"] = await self._build_status_payload_async()
         return payload
 
@@ -1183,7 +1215,7 @@ class GalgamePlugin(
             )
         )
         if manual_present and not allow_manual_override:
-            raise ValueError("当前已有手动 OCR 截图校准；推荐不会自动覆盖手动 profile")
+            raise ValueError("Уже есть ручная калибровка OCR; рекомендация не заменяет ручной profile автоматически")
         stage = str(
             runtime.get("recommended_capture_profile_stage")
             or (
@@ -1214,7 +1246,7 @@ class GalgamePlugin(
             or ""
         ).strip()
         if not process_name:
-            raise ValueError("当前推荐缺少 process_name")
+            raise ValueError("В текущей рекомендации отсутствует process_name")
         return {
             "process_name": process_name,
             "stage": _normalize_ocr_capture_profile_stage(stage),
@@ -3132,6 +3164,7 @@ class GalgamePlugin(
                 payload["agent_error"] = str(exc)
                 payload["agent_diagnostic"] = f"agent_status_unavailable: {exc}"
                 payload["agent_diagnostic_required"] = True
+        payload["trace_logging_enabled"] = is_trace_logging_enabled()
         payload["primary_diagnosis"] = build_primary_diagnosis(payload)
         return to_msgpack_safe(payload)
 

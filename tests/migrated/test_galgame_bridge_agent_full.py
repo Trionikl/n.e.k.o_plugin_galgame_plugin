@@ -3300,13 +3300,13 @@ async def test_game_llm_agent_holds_when_ocr_context_is_unavailable(
     [
         (
             "after_advance",
-            ["后台期间不会持续 OCR", "切回后会尝试重新采集"],
-            ["OCR 仍在后台读取"],
+            ["в фоне OCR не выполняется постоянно", "после возврата будет запущен повторный захват"],
+            ["OCR продолжает читать в фоне"],
         ),
         (
             "interval",
-            ["会尝试在后台读取", "取决于窗口可见性、非最小化状态和捕获后端"],
-            ["OCR 仍在后台读取"],
+            ["выполняется попытка чтения в фоне", "зависит от видимости окна"],
+            ["OCR продолжает читать в фоне"],
         ),
     ],
 )
@@ -3373,13 +3373,13 @@ async def test_game_llm_agent_pauses_when_ocr_target_window_is_not_foreground(
     assert status["agent_pause_kind"] == "window_not_foreground"
     assert status["agent_can_resume_by_button"] is False
     assert status["agent_can_resume_by_focus"] is True
-    assert "切回游戏窗口后自动继续" in status["agent_pause_message"]
+    assert "Работа продолжится автоматически после возврата в игру" in status["agent_pause_message"]
     for message_part in expected_message_parts:
         assert message_part in status["agent_pause_message"]
     for message_part in unexpected_message_parts:
         assert message_part not in status["agent_pause_message"]
     assert status["debug"]["target_window_not_foreground"] is True
-    assert "已暂停 Agent 自动推进" in status["debug"]["target_window_diagnostic"]
+    assert "Автопродвижение агента приостановлено" in status["debug"]["target_window_diagnostic"]
 
 
 @pytest.mark.asyncio
@@ -3454,7 +3454,7 @@ async def test_game_llm_agent_focus_retry_backoff_pushes_once_after_three_failur
     assert len(ctx.pushed_messages) == 1
     assert ctx.pushed_messages[0]["description"] == "Galgame Agent | focus_lost"
     assert ctx.pushed_messages[0]["priority"] == 8
-    assert "已暂停 Agent 自动推进" in str(ctx.pushed_messages[0]["content"])
+    assert "Автопродвижение агента приостановлено" in str(ctx.pushed_messages[0]["content"])
     assert fake_host.started == []
 
 
@@ -3701,7 +3701,7 @@ async def test_game_llm_agent_holds_after_repeated_ocr_advance_without_observed(
     assert agent._actuation is None
     assert agent._pending_strategy is None
     assert "input_advance_unconfirmed" in agent._ocr_capture_diagnostic
-    assert "本地点击已发送" in agent._ocr_capture_diagnostic
+    assert "Локальный клик отправлен" in agent._ocr_capture_diagnostic
     agent._next_actuation_at = 0.0
     await agent.tick(shared)
     assert len(local_calls) == 3
@@ -3788,7 +3788,7 @@ async def test_game_llm_agent_releases_input_advance_hold_after_configured_durat
     assert len(local_calls) == 4
 
     agent._set_ocr_capture_diagnostic(
-        "input_advance_unconfirmed: 本地点击已发送，但 OCR 仍停在同一句台词；",
+        "input_advance_unconfirmed: Локальный клик отправлен, но OCR остаётся на той же реплике;",
         now=time.monotonic() - 1.0,
     )
 

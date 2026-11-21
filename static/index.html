@@ -66,6 +66,15 @@
             </select>
           </div>
           <div class="hero-actions">
+            <div class="trace-toolbar" role="group" aria-label="Сквозной trace-лог">
+              <label class="trace-toggle" title="Сквозной trace-лог: сеть, латенси, события UI, сбои захвата">
+                <input type="checkbox" id="traceToggle" />
+                <span class="trace-toggle-indicator" aria-hidden="true"></span>
+                <span class="trace-toggle-label" data-i18n="ui.trace.toggle">Трассировка</span>
+              </label>
+              <a class="trace-log-link" id="traceOpenLog" href="/plugin/galgame_plugin/ui/galgame_trace.log" target="_blank" rel="noopener" data-i18n="ui.trace.open_log">📄 Открыть лог</a>
+              <button id="traceClearBtn" type="button" data-i18n="ui.trace.clear">🗑 Очистить</button>
+            </div>
             <button id="refreshBtn" class="primary" data-i18n="ui.button.refresh_all">Обновить всё</button>
           </div>
         </div>

@@ -195,6 +195,7 @@ from ..service import (
 )
 from ..state import GalgameSharedState, build_initial_state
 from ..store import GalgameStore
+from ..trace_log import trace as _trace_log_write
 from ..textractor_support import install_textractor
 from ..ui_api import build_open_ui_payload
 
@@ -271,6 +272,7 @@ __all__ = [
     "_pending_data_source_for_reader_mode",
     "_public_context_snapshot",
     "_session_candidate_has_text",
+    "_trace_log_write",
     "_window_bucket_map_to_capture_profile_payload",
     "ADVANCE_SPEED_MEDIUM",
     "ADVANCE_SPEEDS",

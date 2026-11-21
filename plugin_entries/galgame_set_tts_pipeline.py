@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ._common import Err, Ok, SdkError, plugin_entry, tr
+from ._common import Err, Ok, SdkError, _trace_log_write, plugin_entry, tr
 from ..models import TTS_OUTPUT_PIPELINES, STORE_TTS_OUTPUT_PIPELINE
 
 
@@ -51,6 +51,14 @@ class _GalgameSetTtsPipelineMixin:
             "direct": "напрямую (без LLM)",
             "off": "выключен",
         }
+        try:
+            _trace_log_write(
+                "UI",
+                f"Смена канала озвучки: {old} -> {pipeline}",
+                {"old_pipeline": old, "pipeline": pipeline},
+            )
+        except Exception:
+            pass
         return Ok({
             "tts_output_pipeline": pipeline,
             "summary": f"Канал озвучки: {labels.get(pipeline, pipeline)}",

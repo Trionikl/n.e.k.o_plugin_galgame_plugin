@@ -11,6 +11,8 @@ dist/
 build/
 *.egg-info/
 store.db
+static/galgame_trace.log
+static/galgame_trace.log.1
 /data/galgame_store.json
 /data/galgame_store.json.lock
 .env

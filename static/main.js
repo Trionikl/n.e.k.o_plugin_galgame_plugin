@@ -4483,6 +4483,7 @@ function renderStatus(status) {
     ...status,
     mode: currentMode,
   }));
+  syncSettingsChecked('traceToggle', Boolean(status.trace_logging_enabled));
   updateModeSwitchControl(currentMode);
   updateTtsPipelineSwitchControl(normalizeTtsPipeline(status.tts_output_pipeline || selectedTtsPipeline || 'agent'));
   const currentSpeed = status.advance_speed || 'medium';
@@ -8107,6 +8108,53 @@ document.getElementById('refreshBtn').addEventListener('click', async () => {
     }
   });
 });
+// ---- Сквозной trace-лог: тумблер / открыть лог / очистить ----
+function setTraceBusy(busy) {
+  const toggle = document.getElementById('traceToggle');
+  const clearBtn = document.getElementById('traceClearBtn');
+  if (toggle) {
+    toggle.disabled = busy;
+  }
+  if (clearBtn) {
+    clearBtn.disabled = busy;
+  }
+}
+
+async function toggleTraceLogging(nextValue, { source } = {}) {
+  setTraceBusy(true);
+  try {
+    const data = await callPlugin('galgame_log_toggle', { enabled: nextValue }, { timeoutMs: PLUGIN_RUN_LIGHT_TIMEOUT_MS });
+    const enabled = Boolean(data && data.trace_logging_enabled !== undefined ? data.trace_logging_enabled : nextValue);
+    syncSettingsChecked('traceToggle', enabled);
+    setFlash(String((data && data.summary) || ''), enabled ? 'success' : 'info');
+  } catch (error) {
+    // Вернуть тумблер в актуальное состояние: источник клика — инвертируем,
+    // иначе доверяем latestStatus.
+    const rollback = source === 'toggle' ? !nextValue : Boolean(latestStatus && latestStatus.trace_logging_enabled);
+    syncSettingsChecked('traceToggle', rollback);
+    setFlash(error instanceof Error ? error.message : String(error), 'error');
+  } finally {
+    setTraceBusy(false);
+  }
+}
+
+document.getElementById('traceToggle')?.addEventListener('change', (event) => {
+  const nextValue = Boolean(event.target.checked);
+  toggleTraceLogging(nextValue, { source: 'toggle' });
+});
+
+document.getElementById('traceClearBtn')?.addEventListener('click', async () => {
+  setTraceBusy(true);
+  try {
+    const data = await callPlugin('galgame_log_clear', {}, { timeoutMs: PLUGIN_RUN_LIGHT_TIMEOUT_MS });
+    setFlash(String((data && data.summary) || uiT('ui.trace.cleared', 'Trace-лог очищен')), 'success');
+  } catch (error) {
+    setFlash(error instanceof Error ? error.message : String(error), 'error');
+  } finally {
+    setTraceBusy(false);
+  }
+});
+
 document.getElementById('primaryDiagnosisPanel').addEventListener('click', (event) => {
   const target = eventElement(event.target);
   const button = target ? target.closest('[data-primary-action]') : null;

@@ -1,0 +1,195 @@
+"""Сквозной trace-лог плагина (файл static/galgame_trace.log, UTF-8).
+
+Публичный интерфейс — модульные функции над thread-safe singleton-инстансом:
+
+- ``initialize_trace_logger(path, persist, flag_key)`` — ленивая инициализация
+  из плагин-потока (один раз); ``persist`` — объект с методом
+  ``_read(key, default)`` (GalgameStore), где живёт флаг.
+- ``trace(category, message, data=None)`` — записать строку (no-op, если флаг выключен).
+- ``set_trace_logging_enabled(enabled, persist=False)`` / ``is_trace_logging_enabled()``.
+- ``read_trace_log(max_chars=...)`` / ``clear_trace_log()``.
+
+Строка лога: ``[ISO-8601 UTC] [CATEGORY] message | json-data``.
+Ротация при переполнении файла (макс. размер -> сдвиг в .1). Лог пишется в
+``static/galgame_trace.log`` — его раздаёт штатный UI-прокси ядра
+(``GET /plugin/galgame_plugin/ui/galgame_trace.log``), поэтому в кастомных
+HTTP-роутах нет необходимости (ядро не даёт плагину регистрировать свои роуты).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+_MAX_LOG_BYTES = 2 * 1024 * 1024  # ротация: ~2 МБ
+_ROTATION_BACKUPS = 1
+_DEFAULT_READ_CHARS = 128 * 1024
+
+
+class _TraceLogger:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._path: Path | None = None
+        self._persist: Any = None
+        self._flag_key = "trace_logging_enabled"
+        self._enabled = False
+        self._initialized = False
+
+    # -- lifecycle ---------------------------------------------------------
+    def initialize(self, path: Path | str, *, persist: Any = None, flag_key: str = "") -> None:
+        """Инициализация из плагин-потока. Повторные вызовы игнорируются."""
+        with self._lock:
+            if self._initialized:
+                return
+            self._path = Path(path)
+            self._persist = persist
+            if flag_key:
+                self._flag_key = str(flag_key)
+            self._enabled = self._read_flag_locked()
+            self._initialized = True
+            # Файл создаём сразу (даже при выключенном флаге), чтобы «открыть
+            # лог» в UI работал с первого раза.
+            self._ensure_parent_locked()
+            if not self._path.exists():
+                try:
+                    self._path.touch()
+                except OSError:
+                    pass
+
+    def _ensure_parent_locked(self) -> None:
+        if self._path is None:
+            return
+        try:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+
+    def _read_flag_locked(self) -> bool:
+        """Флаг из персистентного хранилища; при отсутствии/сбое — память."""
+        if self._persist is not None:
+            try:
+                value = self._persist._read(self._flag_key, None)
+                if isinstance(value, bool):
+                    return value
+            except Exception:
+                pass
+        return self._enabled
+
+    # -- public API ---------------------------------------------------------
+    def is_enabled(self) -> bool:
+        with self._lock:
+            return self._enabled
+
+    def set_enabled(self, value: bool, *, persist: bool = False) -> bool:
+        """Переключить флаг. Значение всегда в памяти; при ``persist=True``
+        дополнительно сохраняется в store (выживает после перезапуска)."""
+        with self._lock:
+            self._enabled = bool(value)
+            if persist and self._persist is not None:
+                try:
+                    self._persist._write(self._flag_key, self._enabled)
+                except Exception:
+                    pass
+            return self._enabled
+
+    def trace(self, category: str, message: str, data: Any = None) -> None:
+        with self._lock:
+            if not self._initialized or not self._enabled or self._path is None:
+                return
+            try:
+                self._ensure_parent_locked()
+                self._maybe_rotate_locked()
+                line = self._format_line(category, message, data)
+                with open(self._path, "a", encoding="utf-8") as fh:
+                    fh.write(line + "\n")
+            except Exception:
+                # Trace-лог никогда не роняет основной конвейер.
+                pass
+
+    def read(self, max_chars: int = _DEFAULT_READ_CHARS) -> str:
+        with self._lock:
+            if self._path is None or not self._path.exists():
+                return ""
+            try:
+                size = self._path.stat().st_size
+                read_bytes = min(size, max(max_chars, 1024))
+                with open(self._path, "rb") as fh:
+                    if size > read_bytes:
+                        fh.seek(size - read_bytes)
+                    raw = fh.read(read_bytes)
+                text = raw.decode("utf-8", errors="replace")
+                if size > read_bytes:
+                    text = "…(показан хвост; файл обрезан для просмотра)\n" + text
+                return text
+            except OSError:
+                return ""
+
+    def clear(self) -> None:
+        with self._lock:
+            if self._path is None or not self._path.exists():
+                return
+            try:
+                self._path.write_text("", encoding="utf-8")
+            except OSError:
+                pass
+
+    # -- internals -----------------------------------------------------------
+    @staticmethod
+    def _format_line(category: str, message: str, data: Any) -> str:
+        stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + (
+            f"{datetime.now(timezone.utc).microsecond // 1000:03d}Z"
+        )
+        line = f"[{stamp}] [{str(category or 'INFO').upper()}] {str(message or '').strip()}"
+        if data is not None:
+            try:
+                serialized = json.dumps(data, ensure_ascii=False, default=str)
+            except (TypeError, ValueError):
+                serialized = json.dumps({"repr": repr(data)}, ensure_ascii=False, default=str)
+            line = f"{line} | {serialized[:4000]}"
+        return line
+
+    def _maybe_rotate_locked(self) -> None:
+        if self._path is None:
+            return
+        try:
+            if self._path.stat().st_size < _MAX_LOG_BYTES:
+                return
+            backup = self._path.with_suffix(self._path.suffix + ".1")
+            if backup.exists():
+                backup.unlink()
+            os.replace(self._path, backup)
+        except OSError:
+            pass
+
+
+# Модульный singleton: точки логирования в модулях без ссылки на плагин
+# (llm_gateway, agent_narrator, ocr_manager_capture) используют функции ниже.
+_logger = _TraceLogger()
+
+
+def initialize_trace_logger(path: Path | str, *, persist: Any = None, flag_key: str = "") -> None:
+    _logger.initialize(path, persist=persist, flag_key=flag_key)
+
+
+def is_trace_logging_enabled() -> bool:
+    return _logger.is_enabled()
+
+
+def set_trace_logging_enabled(value: bool, *, persist: bool = False) -> bool:
+    return _logger.set_enabled(value, persist=persist)
+
+
+def trace(category: str, message: str, data: Any = None) -> None:
+    _logger.trace(category, message, data)
+
+
+def read_trace_log(max_chars: int = _DEFAULT_READ_CHARS) -> str:
+    return _logger.read(max_chars)
+
+
+def clear_trace_log() -> None:
+    _logger.clear()

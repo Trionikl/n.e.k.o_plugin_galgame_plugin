@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
+import time
 from collections import deque
 from typing import Any, Mapping
 
@@ -42,6 +43,7 @@ async def _narrator_direct_tts_speak(conf: dict[str, Any], line: str) -> tuple[b
     конвейер: субтитры-пуш уходит в любом случае, а здесь — только деталь.
     """
     import httpx  # lazy: прямой пайплайн — опциональная функция
+    from .trace_log import trace as _trace_log_write
 
     url = _narrator_tts_url(conf)
     payload: dict[str, Any] = {
@@ -54,22 +56,58 @@ async def _narrator_direct_tts_speak(conf: dict[str, Any], line: str) -> tuple[b
         payload["lanlan_name"] = lanlan_name
     timeout = float(conf.get("tts_timeout", 8.0) or 8.0)
     try:
+        _trace_log_write(
+            "NET",
+            f"TTS-запрос: POST {url}",
+            {
+                "method": "POST",
+                "url": url,
+                "payload": {k: v for k, v in payload.items() if k != "line"},
+                "line_chars": len(str(line or "")),
+            },
+        )
+        started = time.monotonic()
         async with httpx.AsyncClient(
             timeout=timeout,
             proxy=None,
             trust_env=False,
         ) as client:
             response = await client.post(url, json=payload)
+        tts_ms = round((time.monotonic() - started) * 1000.0, 1)
         if response.is_success:
             try:
                 data = response.json()
             except Exception:
                 data = {}
             if isinstance(data, dict) and data.get("ok") is False:
+                _trace_log_write(
+                    "NET",
+                    f"TTS-ответ: HTTP {response.status_code}, отклонено",
+                    {
+                        "url": url,
+                        "tts_ms": tts_ms,
+                        "response": str(data.get("reason") or "")[:200],
+                    },
+                )
                 return False, f"rejected: {str(data.get('reason') or data)[:160]}"
+            _trace_log_write(
+                "NET",
+                f"TTS-ответ: HTTP {response.status_code} (queued)",
+                {"url": url, "tts_ms": tts_ms},
+            )
             return True, f"queued (HTTP {response.status_code})"
+        _trace_log_write(
+            "NET",
+            f"TTS-ответ: HTTP {response.status_code} (ошибка)",
+            {"url": url, "tts_ms": tts_ms, "response": response.text[:200]},
+        )
         return False, f"HTTP {response.status_code}: {response.text[:160]}"
     except Exception as exc:  # noqa: BLE001 — сетевые сбои не фатальны
+        _trace_log_write(
+            "NET",
+            f"TTS-запрос не выполнен: {type(exc).__name__}: {exc}",
+            {"url": url, "tts_ms": -1},
+        )
         return False, f"{type(exc).__name__}: {exc}"
 
 

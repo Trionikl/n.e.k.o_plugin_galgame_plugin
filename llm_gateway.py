@@ -40,6 +40,7 @@ from .service import (
     build_suggest_degraded_result,
     build_summarize_degraded_result,
 )
+from .trace_log import trace as _trace_log_write
 
 
 class LLMGateway:
@@ -524,6 +525,19 @@ class LLMGateway:
                 cache_hit=False,
                 total_time_ms=total_time_ms,
             )
+            try:
+                _trace_log_write(
+                    "LLM",
+                    f"LLM-запрос завершён: {operation}",
+                    {
+                        "llm_ms": round(total_time_ms, 1),
+                        "degraded": bool(result.get("degraded")),
+                        "reason": str(result.get("reason") or result.get("degraded_reason") or "")[:200],
+                        "fingerprint": fingerprint[:16],
+                    },
+                )
+            except Exception:
+                pass
             return result
         finally:
             async with self._lock:
@@ -797,6 +811,7 @@ class LLMGateway:
                 degraded=degraded,
             )
 
+        call_started_at = time.monotonic()
         try:
             response = await asyncio.wait_for(
                 self._plugin.plugins.call_entry(
@@ -807,14 +822,51 @@ class LLMGateway:
                 timeout=float(self._config.llm_call_timeout_seconds) + 0.5,
             )
         except asyncio.TimeoutError:
+            try:
+                _trace_log_write(
+                    "NET",
+                    f"LLM-шлюз: таймаут вызова entry {target_entry_ref}",
+                    {"operation": operation, "llm_ms": round((time.monotonic() - call_started_at) * 1000.0, 1)},
+                )
+            except Exception:
+                pass
             return degraded("timeout: llm target entry timed out")
         except asyncio.CancelledError:
             raise
         except Exception as exc:
+            try:
+                _trace_log_write(
+                    "NET",
+                    f"LLM-шлюз: ошибка вызова entry {target_entry_ref}: {type(exc).__name__}: {exc}",
+                    {"operation": operation, "llm_ms": round((time.monotonic() - call_started_at) * 1000.0, 1)},
+                )
+            except Exception:
+                pass
             return degraded(self._normalize_plugin_error(exc))
 
+        _llm_call_ms = round((time.monotonic() - call_started_at) * 1000.0, 1)
         if isinstance(response, Err):
+            try:
+                _trace_log_write(
+                    "NET",
+                    f"LLM-шлюз: entry {target_entry_ref} вернул ошибку",
+                    {
+                        "operation": operation,
+                        "llm_ms": _llm_call_ms,
+                        "error": str(response.error)[:300],
+                    },
+                )
+            except Exception:
+                pass
             return degraded(self._normalize_plugin_error(response.error))
+        try:
+            _trace_log_write(
+                "NET",
+                f"LLM-шлюз: вызов entry {target_entry_ref} завершён",
+                {"operation": operation, "llm_ms": _llm_call_ms},
+            )
+        except Exception:
+            pass
         if not isinstance(response.value, dict):
             return degraded("invalid_result: target entry returned non-object payload")
 

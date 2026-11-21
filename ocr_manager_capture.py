@@ -68,6 +68,7 @@ from .ocr_runtime_types import (
     _stripped_ocr_lines,
     _uses_manual_capture_profile,
 )
+from .trace_log import trace as _trace_log_write
 
 
 class CaptureMixin:
@@ -135,9 +136,24 @@ class CaptureMixin:
             else:
                 self._last_capture_image_hash = image_hash
                 self._consecutive_same_capture_frames = 1
+            was_stale = self._stale_capture_backend
             self._stale_capture_backend = (
                 self._consecutive_same_capture_frames >= _STALE_CAPTURE_FRAME_THRESHOLD
             )
+            if self._stale_capture_backend and not was_stale:
+                try:
+                    _trace_log_write(
+                        "CAPTURE",
+                        "Изображение захвата не обновляется: хэш кадра не изменился",
+                        {
+                            "reason": "same_frame_hash",
+                            "consecutive_frames": self._consecutive_same_capture_frames,
+                            "threshold": _STALE_CAPTURE_FRAME_THRESHOLD,
+                            "image_hash": image_hash[:16],
+                        },
+                    )
+                except Exception:
+                    pass
 
 
     def _background_capture_pause_error(
@@ -1110,6 +1126,21 @@ class CaptureMixin:
                     providers = []
                 if providers:
                     extraction.timing["ocr_execution_providers"] = ",".join(providers)
+        try:
+            _trace_log_write(
+                "CAPTURE",
+                "OCR-цикл завершён",
+                {
+                    "capture_ms": round(capture_frame_duration * 1000.0, 1),
+                    "winocr_ms": round(ocr_duration * 1000.0, 1),
+                    "total_ms": round(max(0.0, self._time_fn() - started_at) * 1000.0, 1),
+                    "ocr_skipped": ocr_skipped_reason,
+                    "text_chars": len(primary_text),
+                    "window": str(getattr(target, "window_title", "") or "")[:80],
+                },
+            )
+        except Exception:
+            pass
         if isinstance(frame_info, dict):
             extraction.capture_backend_kind = str(
                 frame_info.get("galgame_capture_backend_kind")
