@@ -529,3 +529,107 @@ def test_galgame_plugin_toml_allows_slow_cold_start() -> None:
         payload = tomllib.load(handle)
 
     assert payload["plugin_runtime"]["timeout"] == 30
+
+
+@pytest.mark.plugin_unit
+def test_llm_backend_role_fallback_uses_agent_when_summary_unconfigured(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _Config:
+        def get_model_api_config(self, role: str) -> dict[str, str]:
+            if role == "agent":
+                return {
+                    "base_url": "https://agent.example.test",
+                    "model": "agent-model",
+                    "api_key": "sk-agent",
+                }
+            return {"base_url": "", "model": "", "api_key": ""}
+
+    backend = GalgameLLMBackend(_Logger())
+    monkeypatch.setattr(galgame_llm_backend, "get_config_manager", lambda: _Config())
+
+    assert backend._resolve_model_api_config("summary")["model"] == "agent-model"
+    assert backend._resolve_model_api_config("correction")["model"] == "agent-model"
+    assert backend._resolve_model_api_config("agent")["model"] == "agent-model"
+
+
+@pytest.mark.plugin_unit
+def test_llm_backend_role_fallback_skips_unknown_role_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _Config:
+        def get_model_api_config(self, role: str) -> dict[str, str]:
+            if role == "correction":
+                raise KeyError(role)
+            if role == "agent":
+                return {
+                    "base_url": "https://agent.example.test",
+                    "model": "agent-model",
+                    "api_key": "sk-agent",
+                }
+            return {"base_url": "", "model": "", "api_key": ""}
+
+    backend = GalgameLLMBackend(_Logger())
+    monkeypatch.setattr(galgame_llm_backend, "get_config_manager", lambda: _Config())
+
+    assert backend._resolve_model_api_config("correction")["model"] == "agent-model"
+
+
+@pytest.mark.asyncio
+@pytest.mark.plugin_unit
+async def test_llm_backend_call_model_uses_fallback_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    class _Config:
+        def get_model_api_config(self, role: str) -> dict[str, str]:
+            if role == "agent":
+                return {
+                    "base_url": "https://agent.example.test",
+                    "model": "agent-model",
+                    "api_key": "sk-agent",
+                }
+            return {"base_url": "", "model": "", "api_key": ""}
+
+    class _FakeLLM:
+        async def ainvoke(self, messages):
+            del messages
+            return type("Response", (), {"content": "{}"})()
+
+    async def _fake_get_or_create_llm(**kwargs):
+        captured.update(kwargs)
+        return _FakeLLM()
+
+    backend = GalgameLLMBackend(_Logger())
+    monkeypatch.setattr(galgame_llm_backend, "get_config_manager", lambda: _Config())
+    monkeypatch.setattr(backend, "_get_or_create_llm", _fake_get_or_create_llm)
+
+    result = await backend._call_model(
+        operation="explain_line",
+        messages=[{"role": "user", "content": "{}"}],
+    )
+
+    assert result == "{}"
+    assert captured["model"] == "agent-model"
+
+
+@pytest.mark.plugin_unit
+def test_llm_backend_invalidate_llm_cache_closes_clients_without_loop() -> None:
+    backend = GalgameLLMBackend(_Logger())
+    closed: list[str] = []
+
+    class _LLM:
+        def close(self) -> None:
+            closed.append("close")
+
+        async def aclose(self) -> None:
+            closed.append("aclose")
+
+    backend._llm_cache["k"] = _LLM()  # type: ignore[index]
+    backend._llm_cache_loop = None
+
+    backend.invalidate_llm_cache(reason="model_config_changed")
+
+    assert backend._llm_cache == {}
+    assert closed == ["close"]

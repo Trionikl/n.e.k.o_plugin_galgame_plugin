@@ -34,6 +34,16 @@ _PROMPT_METADATA: ContextVar[dict[str, Any] | None] = ContextVar(
     "galgame_prompt_metadata",
     default=None,
 )
+# Порядок фолбэков ролей LLM: именованная роль → основные роли хоста N.E.K.O
+# (conversation — базовая «диалоговая» модель, к которой все слоты хоста
+# в итоге сводятся). Никогда не хардкодим имена моделей — только роли,
+# потому что конкретную модель задаёт пользователь в настройках рантайма.
+_ROLE_FALLBACK_CHAIN: dict[str, tuple[str, ...]] = {
+    "correction": ("correction", "agent", "summary", "conversation"),
+    "summary": ("summary", "agent", "conversation"),
+    "agent": ("agent", "conversation"),
+    "conversation": ("conversation",),
+}
 
 
 class LoggerLike(Protocol):
@@ -232,6 +242,57 @@ class GalgameLLMBackend:
             except Exception:
                 pass
 
+    def invalidate_llm_cache(self, *, reason: str = "config_changed") -> None:
+        """Сбросить кэш клиентов LLM (при смене настроек в рантайме).
+
+        Дешёвая синхронная операция: просто выгнать из ``self._llm_cache`` и
+        запланировать закрытие открытых клиентов. Клиенты создаются заново по
+        следующему вызову, поэтому после изменения модели/endpoint в
+        ``config_manager`` старые соединения не «застревают» в памяти.
+
+        Метод намеренно не требует активного event loop (в отличие от
+        ``shutdown``), чтобы его можно было вызывать из ``LLMGateway.
+        update_config`` до того, как цикл текущего тика переподвяжет lock.
+        Аккуратность по loop-affinity повторяет логику ``_drop_loop_bound_cache``:
+        закрытие клиента делается по «его» циклу, а не по чужому.
+        """
+        cached = list(self._llm_cache.values())
+        self._llm_cache.clear()
+        loop = self._llm_cache_loop
+        if not cached:
+            return
+        if loop is None or loop.is_closed():
+            for llm in cached:
+                close = getattr(llm, "close", None)
+                if callable(close):
+                    try:
+                        close()
+                    except Exception:
+                        pass
+            return
+        for llm in cached:
+            try:
+                loop.call_soon_threadsafe(
+                    lambda current=llm: loop.create_task(
+                        self._close_llm_client(current, reason=reason)
+                    )
+                )
+            except RuntimeError:
+                close = getattr(llm, "close", None)
+                if callable(close):
+                    try:
+                        close()
+                    except Exception:
+                        pass
+        try:
+            self._logger.warning(
+                "galgame LLM client cache invalidated ({}): closed {} client(s)",
+                reason,
+                len(cached),
+            )
+        except Exception:
+            pass
+
     def consume_prompt_metadata(self) -> dict[str, Any]:
         metadata = _PROMPT_METADATA.get()
         _PROMPT_METADATA.set(None)
@@ -347,6 +408,54 @@ class GalgameLLMBackend:
         )
         return correction_messages
 
+    def _resolve_model_api_config(self, model_role: str) -> dict[str, Any]:
+        """Вернуть API-конфиг модели для роли с динамическим фолбэком.
+
+        Берёт конфиг именованной роли (``summary`` / ``correction`` / ``agent``).
+        Если роль не заполнена (нет ``base_url`` или ``model`` — например, в
+        рантайме для неё не назначили отдельную модель), спускается по цепочке
+        ``_ROLE_FALLBACK_CHAIN`` к основной активной модели (``agent`` /
+        ``conversation``), вместо того чтобы упасть с ``missing configured``
+        или пойти по несуществующему эндпоинту.
+
+        Никогда не хардкодим имена моделей: здесь только роли, а конкретную
+        модель/endpoint отдаёт ``config_manager`` хоста N.E.K.O.
+        """
+        chain = _ROLE_FALLBACK_CHAIN.get(model_role)
+        if chain is None:
+            chain = (model_role,)
+        config_manager = get_config_manager()
+        last_config: dict[str, Any] = {}
+        for role in chain:
+            try:
+                api_config = config_manager.get_model_api_config(role)
+            except Exception:
+                # Неизвестная/битая роль в этом хосте — пропустить и идти дальше
+                # по цепочке, не ломая весь вызов.
+                continue
+            if not isinstance(api_config, dict):
+                continue
+            base_url = _as_str(api_config.get("base_url")).strip()
+            model = _as_str(api_config.get("model")).strip()
+            if base_url and model:
+                if role != model_role:
+                    self._log_role_fallback(requested=model_role, resolved=role)
+                return dict(api_config)
+            last_config = dict(api_config)
+        return last_config
+
+    def _log_role_fallback(self, *, requested: str, resolved: str) -> None:
+        try:
+            from .trace_log import trace as _trace_log_write
+
+            _trace_log_write(
+                "LLM",
+                f"LLM-фолбэк роли: {requested} -> {resolved}",
+                {"requested_role": requested, "resolved_role": resolved},
+            )
+        except Exception:
+            pass
+
     async def _call_model(
         self,
         *,
@@ -355,7 +464,7 @@ class GalgameLLMBackend:
         tier: str | None = None,
     ) -> str:
         model_role = tier or ("agent" if operation == "agent_reply" else "summary")
-        api_config = get_config_manager().get_model_api_config(model_role)
+        api_config = self._resolve_model_api_config(model_role)
         base_url = _as_str(api_config.get("base_url")).strip()
         model = _as_str(api_config.get("model")).strip()
         api_key = _as_str(api_config.get("api_key")).strip()

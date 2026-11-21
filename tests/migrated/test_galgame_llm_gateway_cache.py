@@ -384,3 +384,63 @@ async def test_llm_gateway_semaphore_wait_timeout_does_not_poison_provider() -> 
     assert first_result["degraded"] is False
     assert third["degraded"] is False
     assert third["reply"] == "third"
+
+
+class _ModelAwareBackend(_Backend):
+    def __init__(self) -> None:
+        super().__init__()
+        self.model = "model-a"
+        self.invalidations: list[str] = []
+
+    def _resolve_model_api_config(self, role: str) -> dict[str, Any]:
+        del role
+        return {"base_url": "https://llm.example.test", "model": self.model}
+
+    def invalidate_llm_cache(self, *, reason: str = "config_changed") -> None:
+        self.invalidations.append(reason)
+
+
+@pytest.mark.asyncio
+async def test_llm_gateway_direct_pipeline_skips_network_and_backend() -> None:
+    backend = _Backend()
+    gateway = LLMGateway(
+        None,
+        None,
+        _config(tts_output_pipeline="direct"),
+        backend=backend,
+    )
+
+    result = await gateway.explain_line(_explain_context())
+
+    assert backend.calls == 0
+    assert "direct pipeline" in str(result.get("diagnostic") or "")
+
+
+@pytest.mark.asyncio
+async def test_llm_gateway_invalidates_backend_cache_when_runtime_model_changes() -> None:
+    backend = _ModelAwareBackend()
+    gateway = LLMGateway(None, None, _config(), backend=backend)
+
+    await gateway.explain_line(_explain_context())
+    assert backend.invalidations == []
+
+    backend.model = "model-b"
+    await gateway.explain_line(
+        _explain_context(line_id="line-2", text="another line")
+    )
+    assert backend.invalidations == ["model_config_changed"]
+
+
+@pytest.mark.asyncio
+async def test_llm_gateway_update_config_rebaselines_model_fingerprint() -> None:
+    backend = _ModelAwareBackend()
+    gateway = LLMGateway(None, None, _config(), backend=backend)
+
+    await gateway.explain_line(_explain_context())
+    backend.model = "model-b"
+    gateway.update_config(_config())
+
+    await gateway.explain_line(
+        _explain_context(line_id="line-2", text="another line")
+    )
+    assert backend.invalidations == []

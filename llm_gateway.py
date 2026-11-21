@@ -34,6 +34,7 @@ from ._repeat_guard import PluginErrorCategory, ResponseRepeatGuard
 from .context_metrics import ContextMetric, ContextMetricsCollector
 from .context_tokens import count_tokens_heuristic
 from .llm_backend import GalgameLLMBackend
+from .models import TTS_PIPELINE_AGENT, TTS_PIPELINE_DIRECT
 from .service import (
     build_explain_degraded_result,
     build_local_scene_summary,
@@ -70,6 +71,10 @@ class LLMGateway:
         self._provider_backoff: dict[tuple[str, str], tuple[float, str]] = {}
         self._context_metrics: ContextMetricsCollector | None = None
         self._repeat_guard = ResponseRepeatGuard()
+        # Отпечаток «какие модели реально резолвятся для ролей» (см.
+        # _maybe_invalidate_stale_llm_clients): меняет его только смена
+        # model/base_url в настройках рантайма — по нему сбрасываем кэш клиентов.
+        self._last_model_config_fingerprint: tuple[Any, ...] | None = None
 
     def update_config(self, config) -> None:
         old_cache_config_fingerprint = self._cache_config_fingerprint()
@@ -80,6 +85,11 @@ class LLMGateway:
             self._context_metrics = None
         if hasattr(self._backend, "_config"):
             self._backend._config = config
+        # Конфиг плагина сменился — старый отпечаток моделей уже недостоверен:
+        # пересчитаем его при следующем реальном вызове (см.
+        # _maybe_invalidate_stale_llm_clients) и там же сбросим кэш клиентов,
+        # если модель/endpoint реально изменились.
+        self._last_model_config_fingerprint = None
         cache_config_changed = (
             self._cache_config_fingerprint() != old_cache_config_fingerprint
         )
@@ -100,6 +110,56 @@ class LLMGateway:
 
     def _metrics_enabled(self) -> bool:
         return bool(getattr(self._config, "context_metrics_enabled", False))
+
+    def _maybe_invalidate_stale_llm_clients(self) -> None:
+        """Сбросить кэш клиентов LLM, если в рантайме сменились модели.
+
+        Денис меняет модель/endpoint прямо в настройках N.E.K.O (config_manager
+        хоста) — плагин не получает на это ни колбэка, ни ``update_config``.
+        Без этой проверки кэшированный клиент живёт на старой модели, и новые
+        фолбэки ролей молча «не работают».
+
+        Дешёвая проверка: один раз на вызов считаем отпечаток «роль → (model,
+        base_url)» по цепочке фолбэков бэкенда (те же 3 роли, к которым
+        обратился бы сам вызов) и сбрасываем кэш только при реальном изменении.
+        """
+        resolve = getattr(self._backend, "_resolve_model_api_config", None)
+        if not callable(resolve):
+            return
+        try:
+            fingerprint: tuple[Any, ...] = []
+            for role in ("summary", "correction", "agent"):
+                api_config = resolve(role)
+                if not isinstance(api_config, dict):
+                    continue
+                model = str(api_config.get("model") or "").strip()
+                base_url = str(api_config.get("base_url") or "").strip()
+                if model or base_url:
+                    fingerprint.append((role, model, base_url))
+        except Exception:
+            return
+        if not fingerprint:
+            # Ничего не резолвится — кэш сбрасывать незачем (вызов и так
+            # упадёт в degraded с понятной диагностикой).
+            return
+        if self._last_model_config_fingerprint is not None and tuple(fingerprint) != self._last_model_config_fingerprint:
+            self._last_model_config_fingerprint = tuple(fingerprint)
+            invalidate = getattr(self._backend, "invalidate_llm_cache", None)
+            if callable(invalidate):
+                try:
+                    invalidate(reason="model_config_changed")
+                except Exception:
+                    pass
+            try:
+                _trace_log_write(
+                    "LLM",
+                    "LLM-кэш клиентов сброшен: в настройках сменились модель/endpoint",
+                    {"roles": [item[0] for item in tuple(fingerprint)]},
+                )
+            except Exception:
+                pass
+        else:
+            self._last_model_config_fingerprint = tuple(fingerprint)
 
     def _metrics_collector(self) -> ContextMetricsCollector | None:
         if not self._metrics_enabled():
@@ -231,6 +291,20 @@ class LLMGateway:
             degraded=lambda diagnostic: {"narration": "\n".join(str(item) for item in list(context.get("lines") or []))},
         )
 
+    def _direct_pipeline_active(self) -> bool:
+        """True, если TTS-пайплайн «direct»: LLM-искусственному интеллекту не
+        нужно — реплики уходят в прямую TTS, и любые сетевые обращения к
+        моделям здесь бесполезны (тратят трафик, время и место)."""
+        return str(
+            getattr(self._config, "tts_output_pipeline", TTS_PIPELINE_AGENT) or TTS_PIPELINE_AGENT
+        ).strip().lower() == TTS_PIPELINE_DIRECT
+
+    def _direct_pipeline_diagnostic(self, operation: str) -> str:
+        return (
+            f"direct pipeline: llm '{operation}' disabled locally "
+            "(tts_output_pipeline=direct, no network call)"
+        )
+
     async def _invoke_cached(
         self,
         *,
@@ -240,6 +314,23 @@ class LLMGateway:
         degraded: Callable[[str], dict[str, Any]],
     ) -> dict[str, Any]:
         self._ensure_loop_affinity()
+        # Guard перед любым кэшем/инференсом: в режиме «direct» не ходим в
+        # сеть вообще. Возвращаем локальный degraded-результат сразу.
+        if self._direct_pipeline_active():
+            try:
+                _trace_log_write(
+                    "LLM",
+                    f"LLM-запрос заблокирован (direct-режим): {operation}",
+                    {
+                        "operation": operation,
+                        "reason": "direct_pipeline",
+                        "input": self._trace_input_preview(context),
+                    },
+                )
+            except Exception:
+                pass
+            return degraded(self._direct_pipeline_diagnostic(operation))
+        self._maybe_invalidate_stale_llm_clients()
         fingerprint = self._cache_fingerprint(
             operation,
             context,
