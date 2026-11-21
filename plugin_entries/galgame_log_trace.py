@@ -13,10 +13,27 @@ from ._common import Err, Ok, SdkError, plugin_entry, tr
 from ..trace_log import (
     clear_trace_log,
     is_trace_logging_enabled,
+    probe_trace_log,
     read_trace_log,
     set_trace_logging_enabled,
     trace,
+    trace_log_status,
 )
+
+
+def _trace_health_summary(status: dict[str, Any]) -> str:
+    if not status.get("enabled"):
+        return "Трассировка выключена — лог не пишется"
+    size = int(status.get("file_size") or 0)
+    age = status.get("last_write_age_s")
+    if age is None:
+        age_text = "записей ещё не было"
+    else:
+        age_text = f"последняя запись {float(age):.1f} с назад"
+    error = str(status.get("write_error") or "")
+    if error:
+        return f"Trace-лог: ошибка записи ({error})"
+    return f"Trace-лог: включён, {size} байт, {age_text}"
 
 
 class _GalgameLogTraceMixin:
@@ -81,6 +98,43 @@ class _GalgameLogTraceMixin:
                     if cleared
                     else f"Не удалось очистить лог ({status}): закрой редактор, в котором открыт galgame_trace.log"
                 ),
+            }
+        )
+
+    @plugin_entry(
+        id="galgame_log_status",
+        name=tr("entries.galgame_log_status.name", default="Статус трассировки"),
+        description=tr(
+            "entries.galgame_log_status.description",
+            default="Проверяет, реально ли пишется trace-лог (размер, возраст последней записи, активная проба) и отдаёт последние строки.",
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "probe": {"type": "boolean"},
+            },
+        },
+        llm_result_fields=["summary"],
+    )
+    async def galgame_log_status(self, probe: Any = None, **_):
+        probe_result: dict[str, Any] = {}
+        if bool(probe):
+            probe_result = probe_trace_log()
+        status = trace_log_status(max_lines=5)
+        return Ok(
+            {
+                "trace_logging_enabled": is_trace_logging_enabled(),
+                "enabled": bool(status.get("enabled")),
+                "file_exists": bool(status.get("file_exists")),
+                "file_size": int(status.get("file_size") or 0),
+                "file_mtime": float(status.get("file_mtime") or 0.0),
+                "last_write_age_s": status.get("last_write_age_s"),
+                "writes_total": int(status.get("writes_total") or 0),
+                "write_failures": int(status.get("write_failures") or 0),
+                "write_error": str(status.get("write_error") or ""),
+                "last_lines": [str(item) for item in status.get("last_lines") or []],
+                "probe": probe_result,
+                "summary": _trace_health_summary(status),
             }
         )
 

@@ -8,7 +8,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title data-i18n="ui.app.title">Помощник Galgame</title>
-  <link rel="stylesheet" href="./style.css?v=20261120-inspector-fixed-blanket-fix">
+  <link rel="stylesheet" href="./style.css?v=20261121-trace-health">
 </head>
 <body>
   <div class="page-shell">
@@ -30,6 +30,17 @@
     <!-- ========== Этап B/C: основной интерфейс + настройки ========== -->
     <div id="mainView" class="main-view-container">
       <div class="main-content">
+
+      <!-- ========== Живой статус trace-лога (факт записи, не чекбокс) ========== -->
+      <div id="traceHealthPanel" class="trace-health" hidden>
+        <div class="trace-health-row">
+          <span id="traceHealthDot" class="trace-dot" data-state="unknown" aria-hidden="true"></span>
+          <span id="traceHealthText" class="trace-health-text">Проверка лога…</span>
+          <span id="traceHealthMeta" class="trace-health-meta"></span>
+          <button id="traceHealthProbeBtn" type="button" class="trace-health-probe" data-i18n="ui.trace.probe">Проверить запись</button>
+        </div>
+        <ol id="traceRecentLines" class="trace-recent"></ol>
+      </div>
 
       <header class="hero">
         <div>
@@ -721,6 +732,6 @@
   </div>
 
   <script src="./i18n.js?v=20260509-ui-i18n-storage-locale"></script>
-  <script src="./main.js?v=20261120-ru-fallbacks-debug-labels"></script>
+  <script src="./main.js?v=20261121-trace-health"></script>
 </body>
 </html>

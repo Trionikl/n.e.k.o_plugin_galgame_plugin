@@ -8127,6 +8127,7 @@ async function toggleTraceLogging(nextValue, { source } = {}) {
     const enabled = Boolean(data && data.trace_logging_enabled !== undefined ? data.trace_logging_enabled : nextValue);
     syncSettingsChecked('traceToggle', enabled);
     setFlash(String((data && data.summary) || ''), enabled ? 'success' : 'info');
+    refreshTraceHealth({ probe: enabled });
   } catch (error) {
     // Вернуть тумблер в актуальное состояние: источник клика — инвертируем,
     // иначе доверяем latestStatus.
@@ -8156,8 +8157,182 @@ document.getElementById('traceClearBtn')?.addEventListener('click', async () => 
     setFlash(error instanceof Error ? error.message : String(error), 'error');
   } finally {
     setTraceBusy(false);
+    refreshTraceHealth({ probe: true });
   }
 });
+
+// ---- Живой статус trace-лога: проверка ФАКТА записи, а не чекбокса ----
+const TRACE_HEALTH_POLL_MS = 2500;
+const TRACE_HEALTH_STALE_MS = 12000;
+const TRACE_HEALTH_PROBE_MIN_INTERVAL_MS = 30000;
+let traceHealthTimer = null;
+let traceHealthBusy = false;
+let traceHealthLastSize = null;
+let traceHealthLastGrowthAt = 0;
+let traceHealthLastProbeAt = 0;
+
+function formatTraceSize(bytes) {
+  const value = Number(bytes) || 0;
+  if (value < 1024) {
+    return `${value} Б`;
+  }
+  if (value < 1024 * 1024) {
+    return `${(value / 1024).toFixed(1)} КБ`;
+  }
+  return `${(value / (1024 * 1024)).toFixed(2)} МБ`;
+}
+
+function renderTraceHealth({ state, text, meta, lines }) {
+  const panel = document.getElementById('traceHealthPanel');
+  const dot = document.getElementById('traceHealthDot');
+  const textNode = document.getElementById('traceHealthText');
+  const metaNode = document.getElementById('traceHealthMeta');
+  const list = document.getElementById('traceRecentLines');
+  if (!panel || !dot || !textNode) {
+    return;
+  }
+  panel.hidden = false;
+  dot.dataset.state = state;
+  textNode.textContent = text;
+  if (metaNode) {
+    metaNode.textContent = meta || '';
+  }
+  if (list) {
+    list.textContent = '';
+    (lines || []).forEach((line) => {
+      const item = document.createElement('li');
+      item.textContent = line;
+      item.title = line;
+      list.appendChild(item);
+    });
+  }
+}
+
+function describeTraceStatus(payload) {
+  const data = payload || {};
+  const enabled = Boolean(data.enabled);
+  const size = Number(data.file_size || 0);
+  const ageRaw = data.last_write_age_s;
+  const age = (ageRaw === null || ageRaw === undefined) ? null : Number(ageRaw);
+  const writeError = String(data.write_error || '');
+  const probeOk = Boolean(data.probe && data.probe.ok);
+  const probeReason = String((data.probe && data.probe.reason) || '');
+  const lines = Array.isArray(data.last_lines) ? data.last_lines : [];
+  return { enabled, size, age, writeError, probeOk, probeReason, lines };
+}
+
+async function refreshTraceHealth({ probe = false } = {}) {
+  if (traceHealthBusy) {
+    return;
+  }
+  traceHealthBusy = true;
+  try {
+    let data = await callPlugin(
+      'galgame_log_status',
+      probe ? { probe: true } : {},
+      { timeoutMs: PLUGIN_RUN_LIGHT_TIMEOUT_MS },
+    );
+    let info = describeTraceStatus(data);
+    const sizeGrew = traceHealthLastSize !== null && info.size !== traceHealthLastSize;
+    if (sizeGrew || info.probeOk) {
+      traceHealthLastGrowthAt = Date.now();
+    }
+    traceHealthLastSize = info.size;
+    const recentWrite = info.age !== null && info.age * 1000 <= TRACE_HEALTH_STALE_MS;
+    const grewRecently = (Date.now() - traceHealthLastGrowthAt) <= TRACE_HEALTH_STALE_MS;
+    // Пассивно роста нет при включённом флаге -> активная проба записи
+    // (не чаще раза в 30 с), чтобы отличить простой плагина от поломки логгера.
+    if (info.enabled && !info.writeError && !probe && !info.probeOk && !sizeGrew && !recentWrite && !grewRecently) {
+      const now = Date.now();
+      if (now - traceHealthLastProbeAt >= TRACE_HEALTH_PROBE_MIN_INTERVAL_MS) {
+        traceHealthLastProbeAt = now;
+        data = await callPlugin(
+          'galgame_log_status',
+          { probe: true },
+          { timeoutMs: PLUGIN_RUN_LIGHT_TIMEOUT_MS },
+        );
+        info = describeTraceStatus(data);
+        if (info.probeOk) {
+          traceHealthLastGrowthAt = Date.now();
+        }
+        traceHealthLastSize = info.size;
+      }
+    }
+    const sizeText = formatTraceSize(info.size);
+    const ageText = info.age === null
+      ? 'записей ещё не было'
+      : `последняя запись ${info.age.toFixed(1)} с назад`;
+    if (!info.enabled) {
+      renderTraceHealth({
+        state: 'disabled',
+        text: 'Трассировка выключена — лог не пишется',
+        meta: sizeText,
+        lines: info.lines,
+      });
+      return;
+    }
+    if (info.writeError) {
+      renderTraceHealth({
+        state: 'stalled',
+        text: 'Логи НЕ пишутся: ошибка записи',
+        meta: info.writeError,
+        lines: info.lines,
+      });
+      return;
+    }
+    const writing = info.probeOk || sizeGrew || recentWrite
+      || ((Date.now() - traceHealthLastGrowthAt) <= TRACE_HEALTH_STALE_MS);
+    if (writing) {
+      renderTraceHealth({
+        state: 'writing',
+        text: 'Логи пишутся',
+        meta: `${sizeText} · ${ageText}${info.probeOk ? ' · проба записи OK' : ''}`,
+        lines: info.lines,
+      });
+      return;
+    }
+    renderTraceHealth({
+      state: 'stalled',
+      text: 'Логи НЕ пишутся, хотя трассировка включена',
+      meta: `${sizeText} · ${ageText}${info.probeReason ? ` · проба: ${info.probeReason}` : ''}`,
+      lines: info.lines,
+    });
+  } catch (error) {
+    renderTraceHealth({
+      state: 'error',
+      text: 'Не удалось получить статус лога',
+      meta: error instanceof Error ? error.message : String(error),
+      lines: [],
+    });
+  } finally {
+    traceHealthBusy = false;
+  }
+}
+
+function ensureTraceHealthPolling() {
+  if (traceHealthTimer !== null) {
+    return;
+  }
+  traceHealthTimer = window.setInterval(() => {
+    if (document.hidden) {
+      return;
+    }
+    refreshTraceHealth();
+  }, TRACE_HEALTH_POLL_MS);
+  refreshTraceHealth();
+}
+
+document.getElementById('traceHealthProbeBtn')?.addEventListener('click', () => {
+  refreshTraceHealth({ probe: true });
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    refreshTraceHealth();
+  }
+});
+
+ensureTraceHealthPolling();
 
 document.getElementById('primaryDiagnosisPanel').addEventListener('click', (event) => {
   const target = eventElement(event.target);

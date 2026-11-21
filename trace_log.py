@@ -39,6 +39,14 @@ class _TraceLogger:
         self._flag_key = "trace_logging_enabled"
         self._enabled = False
         self._initialized = False
+        # Статистика реальных записей — основа health-check индикатора:
+        # «пишется / не пишется» определяется по факту роста файла и
+        # свежести последней записи, а не по положению чекбокса.
+        self._last_write_wall = 0.0
+        self._last_write_size = 0
+        self._write_error = ""
+        self._writes_total = 0
+        self._write_failures = 0
 
     # -- lifecycle ---------------------------------------------------------
     def initialize(self, path: Path | str, *, persist: Any = None, flag_key: str = "") -> None:
@@ -107,9 +115,17 @@ class _TraceLogger:
                 line = self._format_line(category, message, data)
                 with open(self._path, "a", encoding="utf-8") as fh:
                     fh.write(line + "\n")
-            except Exception:
+                self._writes_total += 1
+                self._last_write_wall = time.time()
+                try:
+                    self._last_write_size = int(self._path.stat().st_size)
+                except OSError:
+                    self._last_write_size = self._last_write_size + len(line) + 1
+                self._write_error = ""
+            except Exception as exc:
                 # Trace-лог никогда не роняет основной конвейер.
-                pass
+                self._write_failures += 1
+                self._write_error = f"{type(exc).__name__}: {exc}"
 
     def read(self, max_chars: int = _DEFAULT_READ_CHARS) -> str:
         with self._lock:
@@ -165,6 +181,96 @@ class _TraceLogger:
             except OSError as exc:
                 return f"os_error: {exc}"
 
+    # -- health / diagnostics ----------------------------------------------
+    def status(self, max_lines: int = 5) -> dict[str, Any]:
+        """Фактическое состояние лога (не зависит от положения чекбокса):
+        размер/время файла, возраст последней реальной записи и хвост строк."""
+        with self._lock:
+            path = self._path.resolve() if self._path is not None else None
+            exists = bool(path is not None and path.exists())
+            size = 0
+            mtime = 0.0
+            if exists:
+                try:
+                    stat = path.stat()
+                    size = int(stat.st_size)
+                    mtime = float(stat.st_mtime)
+                except OSError:
+                    exists = False
+            now_wall = time.time()
+            age = (
+                max(0.0, now_wall - self._last_write_wall)
+                if self._last_write_wall > 0.0
+                else None
+            )
+            lines = self._read_tail_lines_locked(max_lines) if exists else []
+            return {
+                "initialized": self._initialized,
+                "enabled": self._enabled,
+                "file_exists": exists,
+                "file_size": size,
+                "file_mtime": round(mtime, 3),
+                "last_write_age_s": round(age, 2) if age is not None else None,
+                "writes_total": self._writes_total,
+                "write_failures": self._write_failures,
+                "write_error": self._write_error,
+                "path": str(path) if path is not None else "",
+                "last_lines": lines,
+            }
+
+    def probe(self) -> dict[str, Any]:
+        """Активная проверка записи: пишет служебную HEALTH-строку и
+        сравнивает размер файла до/после. Показывает реальную поломку
+        логгера (нет прав, диск, занятый файл), а не догадку."""
+        with self._lock:
+            if not self._initialized:
+                return {"ok": False, "reason": "not_initialized"}
+            if not self._enabled:
+                return {"ok": False, "reason": "disabled"}
+            path = self._path
+            size_before = 0
+            if path is not None and path.exists():
+                try:
+                    size_before = int(path.stat().st_size)
+                except OSError:
+                    size_before = 0
+        self.trace(
+            "HEALTH",
+            "probe: проверка записи лога",
+            {"ts": round(time.time(), 3)},
+        )
+        with self._lock:
+            size_after = 0
+            if path is not None and path.exists():
+                try:
+                    size_after = int(path.stat().st_size)
+                except OSError:
+                    size_after = 0
+            error = self._write_error
+        ok = bool(not error and size_after != size_before)
+        return {
+            "ok": ok,
+            "reason": "" if ok else (error or "size_unchanged"),
+            "size_before": size_before,
+            "size_after": size_after,
+        }
+
+    def _read_tail_lines_locked(self, max_lines: int, max_bytes: int = 8192) -> list[str]:
+        if self._path is None or max_lines <= 0:
+            return []
+        try:
+            size = self._path.stat().st_size
+            read_bytes = min(size, max(1024, max_bytes))
+            with open(self._path, "rb") as fh:
+                if size > read_bytes:
+                    fh.seek(size - read_bytes)
+                raw = fh.read(read_bytes)
+            text = raw.decode("utf-8", errors="replace")
+            lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+            return lines[-max_lines:]
+        except OSError:
+            return []
+
     # -- internals -----------------------------------------------------------
     @staticmethod
     def _format_line(category: str, message: str, data: Any) -> str:
@@ -217,6 +323,14 @@ def trace(category: str, message: str, data: Any = None) -> None:
 
 def read_trace_log(max_chars: int = _DEFAULT_READ_CHARS) -> str:
     return _logger.read(max_chars)
+
+
+def trace_log_status(max_lines: int = 5) -> dict[str, Any]:
+    return _logger.status(max_lines=max_lines)
+
+
+def probe_trace_log() -> dict[str, Any]:
+    return _logger.probe()
 
 
 def clear_trace_log() -> str:
