@@ -155,6 +155,7 @@ install_manifest_url = ""
 install_target_dir = ""
 install_timeout_seconds = 60
 poll_interval_seconds = 0.5
+background_poll_interval_seconds = 2.5
 trigger_mode = "interval"
 fast_loop_enabled = true
 winocr_lang = "auto"

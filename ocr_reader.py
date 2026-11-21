@@ -327,6 +327,9 @@ class OcrReaderManager(
         self._consecutive_no_text_polls = 0
         self._last_observed_at = ""
         self._last_capture_attempt_at = ""
+        # Монотонный штамп последней попытки захвата — для троттлинга фонового
+        # опроса без парсинга ISO-строк (см. ocr_manager_poll.tick).
+        self._last_capture_attempt_monotonic = 0.0
         self._last_capture_completed_at = ""
         self._last_capture_error = ""
         self._last_raw_ocr_text = ""
@@ -638,6 +641,19 @@ class OcrReaderManager(
         self._runtime.foreground_advance_monitor_running = self._wheel_monitor.is_running()
         self._runtime.foreground_advance_last_seq = self._wheel_monitor.last_seq()
         return started
+
+    def current_target_foreground(self) -> bool:
+        """Есть ли у плагина цель OCR и находится ли её окно на переднем плане.
+
+        Нужен быстрому циклу опроса (plugin_core), чтобы переключаться на
+        «фоновый» интервал, пока игра свёрнута или пользователь работает в
+        другом окне. Отсутствие цели считаем «не на переднем плане»: активного
+        захвата всё равно нет.
+        """
+        target = self._attached_window or self._last_selection.target
+        if target is None:
+            return False
+        return bool(getattr(target, "is_foreground", False))
 
     def update_config(self, config: GalgameConfig) -> None:
         old_backend_plan_key = self._backend_plan_config_key(self._config)

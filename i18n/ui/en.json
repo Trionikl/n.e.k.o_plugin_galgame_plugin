@@ -866,6 +866,8 @@
   "ui.pipeline.ocr.error_body": "The recognition stage has an error; use Runtime Diagnosis for actions.",
   "ui.pipeline.ocr.rejected_title": "OCR rejected non-game text",
   "ui.pipeline.ocr.no_write_body": "Recognition ran but did not write a new line.",
+  "ui.pipeline.ocr.background_throttled_title": "Background mode: polling less often",
+  "ui.pipeline.ocr.background_throttled_body": "The game window is not in the foreground, so capture runs less often to save resources.",
   "ui.pipeline.ocr.executed_title": "OCR executed",
   "ui.pipeline.ocr.executed_no_write_body": "Recognition ran but did not write a new line.",
   "ui.pipeline.ocr.available_title": "Text recognition available",

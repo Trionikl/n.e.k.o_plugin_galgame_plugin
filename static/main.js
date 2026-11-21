@@ -2551,6 +2551,14 @@ function buildOcrPipelineSteps(status = {}) {
       body: formattedEmitBlockReason || uiT('ui.pipeline.ocr.executed_no_write_body', 'Распознавание выполнено, но новая реплика не записана.'),
       meta: ocrBackend,
     };
+  } else if (runtime.detail === 'background_throttled') {
+    ocrStep = {
+      key: 'ocr',
+      state: 'info',
+      title: uiT('ui.pipeline.ocr.background_throttled_title', 'Фоновый режим: опрос реже'),
+      body: uiT('ui.pipeline.ocr.background_throttled_body', 'Окно игры не на переднем плане — захват выполняется реже, чтобы не грузить систему.'),
+      meta: ocrBackend,
+    };
   } else if (runtime.backend_kind || rawText || observedText || displayStable) {
     ocrStep = {
       key: 'ocr',

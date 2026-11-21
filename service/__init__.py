@@ -883,6 +883,9 @@ def build_config(raw_config: dict[str, Any]) -> GalgameConfig:
         ocr_reader_poll_interval_seconds=_coerce_float(
             ocr_reader_obj.get("poll_interval_seconds"), 0.5, minimum=0.1
         ),
+        ocr_reader_background_poll_interval_seconds=_coerce_float(
+            ocr_reader_obj.get("background_poll_interval_seconds"), 2.5, minimum=0.1
+        ),
         ocr_reader_trigger_mode=_coerce_ocr_trigger_mode(
             ocr_reader_obj.get("trigger_mode"),
         ),
@@ -2840,6 +2843,9 @@ def _build_status_payload_unchecked(
         "ocr_backend_selection": config.ocr_reader_backend_selection,
         "ocr_capture_backend_selection": config.ocr_reader_capture_backend,
         "ocr_reader_poll_interval_seconds": config.ocr_reader_poll_interval_seconds,
+        "ocr_reader_background_poll_interval_seconds": (
+            config.ocr_reader_background_poll_interval_seconds
+        ),
         "ocr_reader_trigger_mode": config.ocr_reader_trigger_mode,
         "ocr_reader_fast_loop_enabled": config.ocr_reader_fast_loop_enabled,
         "ocr_reader_background_scene_change_distance": (

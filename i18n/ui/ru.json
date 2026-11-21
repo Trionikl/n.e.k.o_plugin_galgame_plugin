@@ -848,6 +848,8 @@
   "ui.pipeline.ocr.error_body": "На стадии распознавания есть ошибка; используйте диагностику выполнения для действий.",
   "ui.pipeline.ocr.rejected_title": "OCR отклонил неигровой текст",
   "ui.pipeline.ocr.no_write_body": "Распознавание выполнено, но новая реплика не записана.",
+  "ui.pipeline.ocr.background_throttled_title": "Фоновый режим: опрос реже",
+  "ui.pipeline.ocr.background_throttled_body": "Окно игры не на переднем плане — захват выполняется реже, чтобы не грузить систему.",
   "ui.pipeline.ocr.executed_title": "OCR выполнен",
   "ui.pipeline.ocr.executed_no_write_body": "Распознавание выполнено, но новая реплика не записана.",
   "ui.pipeline.ocr.available_title": "Распознавание текста доступно",

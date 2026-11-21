@@ -123,6 +123,7 @@ class CaptureMixin:
 
     def _record_capture_attempt(self, *, now: float) -> None:
         self._last_capture_attempt_at = utc_now_iso(now)
+        self._last_capture_attempt_monotonic = float(now)
         self._last_capture_error = ""
 
 
@@ -177,6 +178,50 @@ class CaptureMixin:
         return RuntimeError(
             f"backend_not_suitable_for_background: {reason}; paused {remaining:.1f}s"
         )
+
+
+    def _background_capture_throttled(
+        self,
+        target: DetectedGameWindow,
+        *,
+        now: float,
+        after_advance_trigger_mode: bool,
+    ) -> bool:
+        """Пора ли пропустить захват из-за фонового режима.
+
+        Троттлинг включается только для обычного интервального триггера, когда
+        окно игры не на переднем плане, уже есть хоть какой-то распознанный
+        результат и с прошлой попытки захвата прошло меньше
+        ``ocr_reader_background_poll_interval_seconds``. Так мы не грузим
+        CPU/GPU, пока пользователь работает в другом окне, но не «залипаем»
+        в фоне до первого кадра.
+        """
+        if after_advance_trigger_mode:
+            return False
+        if bool(getattr(target, "is_foreground", False)):
+            return False
+        try:
+            interval = float(
+                getattr(
+                    self._config,
+                    "ocr_reader_background_poll_interval_seconds",
+                    0.0,
+                )
+                or 0.0
+            )
+        except (TypeError, ValueError):
+            return False
+        if interval <= 0.0:
+            return False
+        if not bool(self._last_raw_ocr_text or self._last_capture_completed_at):
+            return False
+        last_attempt = float(self._last_capture_attempt_monotonic or 0.0)
+        if last_attempt <= 0.0:
+            return False
+        # На «замороженном»/сбитом времени (тесты, ручные подмены) не блокируем.
+        if now <= last_attempt:
+            return False
+        return (now - last_attempt) < interval
 
 
     def _pause_background_capture_backend(

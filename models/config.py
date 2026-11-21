@@ -150,6 +150,7 @@ class GalgameOcrReaderConfig:
     ocr_reader_install_target_dir: str = ""
     ocr_reader_install_timeout_seconds: float = 300.0
     ocr_reader_poll_interval_seconds: float = 0.5
+    ocr_reader_background_poll_interval_seconds: float = 2.5
     ocr_reader_trigger_mode: str = OCR_TRIGGER_MODE_INTERVAL
     ocr_reader_fast_loop_enabled: bool = True
     ocr_reader_no_text_takeover_after_seconds: float = 30.0
@@ -304,6 +305,10 @@ class GalgameConfig:
         "ocr_reader_install_target_dir": ("ocr_reader", "ocr_reader_install_target_dir"),
         "ocr_reader_install_timeout_seconds": ("ocr_reader", "ocr_reader_install_timeout_seconds"),
         "ocr_reader_poll_interval_seconds": ("ocr_reader", "ocr_reader_poll_interval_seconds"),
+        "ocr_reader_background_poll_interval_seconds": (
+            "ocr_reader",
+            "ocr_reader_background_poll_interval_seconds",
+        ),
         "ocr_reader_trigger_mode": ("ocr_reader", "ocr_reader_trigger_mode"),
         "ocr_reader_fast_loop_enabled": ("ocr_reader", "ocr_reader_fast_loop_enabled"),
         "ocr_reader_no_text_takeover_after_seconds": ("ocr_reader", "ocr_reader_no_text_takeover_after_seconds"),

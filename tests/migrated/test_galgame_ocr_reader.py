@@ -8878,3 +8878,69 @@ async def test_ocr_reader_manager_blocks_text_that_looks_like_neko_plugin_ui(
     assert second.runtime["detail"] == "self_ui_guard_blocked"
     assert session is not None
     assert session["state"]["text"] == ""
+
+
+def test_background_capture_throttle_skips_only_interval_mode_in_background() -> None:
+    manager = SimpleNamespace(
+        _config=SimpleNamespace(ocr_reader_background_poll_interval_seconds=2.5),
+        _last_raw_ocr_text="line",
+        _last_capture_completed_at="2026-01-01T00:00:00Z",
+        _last_capture_attempt_monotonic=100.0,
+    )
+    throttle = galgame_ocr_reader.OcrReaderManager._background_capture_throttled
+    background_target = SimpleNamespace(is_foreground=False)
+    foreground_target = SimpleNamespace(is_foreground=True)
+
+    assert throttle(
+        manager,
+        background_target,
+        now=101.0,
+        after_advance_trigger_mode=False,
+    ) is True
+    assert throttle(
+        manager,
+        background_target,
+        now=103.0,
+        after_advance_trigger_mode=False,
+    ) is False
+    assert throttle(
+        manager,
+        foreground_target,
+        now=101.0,
+        after_advance_trigger_mode=False,
+    ) is False
+    assert throttle(
+        manager,
+        background_target,
+        now=101.0,
+        after_advance_trigger_mode=True,
+    ) is False
+
+
+def test_background_capture_throttle_waits_for_first_text() -> None:
+    manager = SimpleNamespace(
+        _config=SimpleNamespace(ocr_reader_background_poll_interval_seconds=2.5),
+        _last_raw_ocr_text="",
+        _last_capture_completed_at="",
+        _last_capture_attempt_monotonic=100.0,
+    )
+    throttle = galgame_ocr_reader.OcrReaderManager._background_capture_throttled
+
+    assert throttle(
+        manager,
+        SimpleNamespace(is_foreground=False),
+        now=101.0,
+        after_advance_trigger_mode=False,
+    ) is False
+
+
+def test_build_config_parses_background_poll_interval(tmp_path: Path) -> None:
+    config = build_config(
+        {
+            "galgame": {"bridge_root": str(tmp_path)},
+            "ocr_reader": {"background_poll_interval_seconds": "3.5"},
+        }
+    )
+
+    assert config.ocr_reader_background_poll_interval_seconds == 3.5
+    assert config.ocr_reader.ocr_reader_background_poll_interval_seconds == 3.5

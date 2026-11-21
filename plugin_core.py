@@ -2194,6 +2194,24 @@ class GalgamePlugin(
         if self._cfg is None:
             return 1.0
         interval = max(0.1, float(self._cfg.ocr_reader_poll_interval_seconds or 0.5))
+        # Пока окно игры не на переднем плане, тикаем реже: захват всё равно
+        # троттлится в ocr_manager_poll, а частые пробуждения зря жгут CPU.
+        manager = self._ocr_reader_manager
+        if manager is not None:
+            try:
+                if not manager.current_target_foreground():
+                    background_interval = float(
+                        getattr(
+                            self._cfg,
+                            "ocr_reader_background_poll_interval_seconds",
+                            0.0,
+                        )
+                        or 0.0
+                    )
+                    if background_interval > interval:
+                        interval = background_interval
+            except Exception:
+                pass
         return max(0.0, interval - max(0.0, elapsed_seconds))
 
     def _ocr_fast_loop_capture_allowed_snapshot(self, state_snapshot: dict[str, Any]) -> bool:

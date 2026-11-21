@@ -19,6 +19,7 @@ from .aihong_state import (
 from .models import (
     OCR_CAPTURE_PROFILE_STAGE_DEFAULT,
     OCR_TRIGGER_MODE_AFTER_ADVANCE,
+    OCR_TRIGGER_MODE_INTERVAL,
 )
 from .screen_classifier import (
     ScreenClassification,
@@ -802,6 +803,21 @@ class PollMixin:
             str(self._config.ocr_reader_trigger_mode or "").strip().lower()
             == OCR_TRIGGER_MODE_AFTER_ADVANCE
         )
+        # Адаптивный троттлинг: пока окно игры не на переднем плане, а режим
+        # триггера — обычный интервал, не дёргаем захват чаще, чем раз в
+        # ocr_reader_background_poll_interval_seconds. Экономит CPU/GPU, не
+        # ломая сценарий «игра свернута, но текст нужен».
+        if self._background_capture_throttled(
+            target,
+            now=now,
+            after_advance_trigger_mode=after_advance_trigger_mode,
+        ):
+            self._runtime.status = "waiting"
+            self._runtime.detail = "background_throttled"
+            self._runtime.target_is_foreground = False
+            self._set_poll_completed(poll_started_at)
+            result.runtime = self._runtime.to_dict()
+            return result
         foreground_advance_stable_grace_active = (
             after_advance_trigger_mode
             and float(self._foreground_advance_stable_until or 0.0) >= now
