@@ -165,6 +165,7 @@ from .plugin_entries.galgame_set_llm_vision import _GalgameSetLlmVisionMixin
 from .plugin_entries.galgame_set_memory_reader_target import _GalgameSetMemoryReaderTargetMixin
 from .plugin_entries.galgame_set_mode import _GalgameSetModeMixin
 from .plugin_entries.galgame_set_ocr_backend import _GalgameSetOcrBackendMixin
+from .plugin_entries.galgame_set_ocr_capture_enabled import _GalgameSetOcrCaptureEnabledMixin
 from .plugin_entries.galgame_set_ocr_capture_profile import _GalgameSetOcrCaptureProfileMixin
 from .plugin_entries.galgame_set_ocr_screen_templates import _GalgameSetOcrScreenTemplatesMixin
 from .plugin_entries.galgame_set_ocr_timing import _GalgameSetOcrTimingMixin
@@ -301,6 +302,7 @@ class GalgamePlugin(
     _GalgameRollbackOcrCaptureProfileMixin,
     _GalgameSetCharacterModeMixin,
     _GalgameSetLlmVisionMixin,
+    _GalgameSetOcrCaptureEnabledMixin,
     _GalgameSetMemoryReaderTargetMixin,
     _GalgameSetModeMixin,
     _GalgameSetOcrBackendMixin,
@@ -400,6 +402,30 @@ class GalgamePlugin(
         self._bridge_tick_last_duration_seconds = 0.0
         self._bridge_tick_last_error = ""
         self._bridge_tick_launch_count = 0
+    def _load_ocr_target_state(self) -> dict[str, Any]:
+        try:
+            path = self.data_path("ocr_target_state.json")
+            if path.is_file():
+                raw = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    return raw
+        except (FileNotFoundError, json.JSONDecodeError, OSError, Exception):
+            pass
+        return {"last_window_key": "", "capture_enabled": False}
+
+    def _save_ocr_target_state(self, state_dict: dict[str, Any]) -> None:
+        try:
+            path = self.data_path("ocr_target_state.json")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path = path.with_suffix(path.suffix + ".tmp")
+            with tmp_path.open("w", encoding="utf-8") as f:
+                json.dump(state_dict, f, ensure_ascii=False, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            tmp_path.replace(path)
+        except Exception as exc:
+            _log_plugin_noncritical(self.logger, "warning", "failed to save ocr target state: {}", exc)
+
         self._bridge_tick_shutdown_requested = False
         self._startup_ui_pending = False
         self._pending_ocr_advance_captures = 0
@@ -2142,6 +2168,7 @@ class GalgamePlugin(
             and self._ocr_reader_manager is not None
             and bool(getattr(self._cfg, "ocr_reader_fast_loop_enabled", False))
             and bool(getattr(self._cfg, "ocr_reader_enabled", False))
+            and bool(getattr(self._state, "capture_enabled", False))
             and getattr(self._cfg, "reader_mode", READER_MODE_AUTO) != READER_MODE_MEMORY
             and self._cfg.ocr_reader_trigger_mode == OCR_TRIGGER_MODE_INTERVAL
         )
@@ -3280,6 +3307,23 @@ class GalgamePlugin(
         )
         self._ocr_reader_manager.update_capture_profiles(self._state.ocr_capture_profiles)
         self._ocr_reader_manager.update_window_target(self._state.ocr_window_target)
+
+        target_state = self._load_ocr_target_state()
+        capture_enabled = bool(target_state.get("capture_enabled", False))
+        last_window_key = str(target_state.get("last_window_key", "")).strip()
+
+        self._state.capture_enabled = capture_enabled
+        if last_window_key:
+            try:
+                window_target = self._ocr_reader_manager.resolve_manual_window_target(last_window_key)
+                self._state.ocr_window_target = json_copy(window_target)
+                self._ocr_reader_manager.update_window_target(window_target)
+            except Exception as exc:
+                _log_plugin_noncritical(self.logger, "warning", "galgame restore last ocr window target failed: {}", exc)
+
+        if capture_enabled:
+            self._start_ocr_fast_loop()
+            self._start_background_bridge_poll()
 
         self.register_static_ui("static")
         self.set_list_actions(

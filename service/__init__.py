@@ -2712,6 +2712,7 @@ def _build_status_payload_unchecked(
         ),
         "active_session_id": state.active_session_id,
         "active_data_source": state.active_data_source,
+        "capture_enabled": bool(getattr(state, "capture_enabled", False)),
         "stream_reset_pending": state.stream_reset_pending,
         "last_seq": state.last_seq,
         "last_error": last_error,

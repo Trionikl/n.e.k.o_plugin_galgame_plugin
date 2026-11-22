@@ -82,6 +82,10 @@ class _GalgameSetOcrWindowTargetMixin:
 
         try:
             self._persist.persist_ocr_window_target(target_payload)
+            self._save_ocr_target_state({
+                "last_window_key": str(target_payload.get("window_key") or "") if not clear else "",
+                "capture_enabled": bool(self._state.capture_enabled),
+            })
         except Exception as exc:
             return Err(SdkError(f"persist OCR window target failed: {exc}"))
 

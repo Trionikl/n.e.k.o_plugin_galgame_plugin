@@ -5710,6 +5710,8 @@ function renderOcrWindowTargetStatus(status) {
   const runtime = status.ocr_reader_runtime || {};
   const snapshot = latestOcrWindowSnapshot || {};
   const modeText = document.getElementById('ocrWindowTargetModeText');
+  const captureStatusNode = document.getElementById('ocrCurrentCaptureStatus');
+  const captureToggleBtn = document.getElementById('ocrCaptureToggleBtn');
   const hint = document.getElementById('ocrWindowRuntimeHint');
   const autoButton = document.getElementById('ocrWindowAutoBtn');
   const mode = runtime.target_selection_mode || snapshot.target_selection_mode || 'auto';
@@ -5717,6 +5719,18 @@ function renderOcrWindowTargetStatus(status) {
   const effectiveTitle = runtime.effective_window_title || runtime.window_title || '';
   const effectiveProcess = runtime.effective_process_name || runtime.process_name || '';
   const detail = formatOcrWindowSelectionDetail(runtime.target_selection_detail || '');
+  const captureEnabled = Boolean(status.capture_enabled);
+  if (captureStatusNode) {
+    captureStatusNode.textContent = captureEnabled
+      ? uiT('ui.ocr.window.capture_active', 'Текущий захват: Активен (распознавание работает)')
+      : uiT('ui.ocr.window.capture_inactive', 'Текущий захват: Захват не активен');
+  }
+  if (captureToggleBtn) {
+    captureToggleBtn.textContent = captureEnabled
+      ? uiT('ui.ocr.window.disable_capture', 'Отключить захват и OCR')
+      : uiT('ui.ocr.window.enable_capture', 'Включить захват и OCR');
+    captureToggleBtn.className = captureEnabled ? 'secondary' : 'primary';
+  }
   let captureHint = '';
   if (runtime.capture_backend_kind === 'dxcam') {
     captureHint = uiT('ui.ocr.window.capture_dxcam', 'Используется бэкенд захвата DXcam');
@@ -7812,6 +7826,29 @@ async function clearOcrWindowTargetWithFeedback() {
   await withButtonPending('ocrWindowAutoBtn', uiT('ui.pending.clearing', 'Очистка...'), clearOcrWindowTarget);
 }
 
+async function setOcrCaptureEnabled(enabled) {
+  try {
+    const actionText = enabled ? uiT('ui.flash.enabling_ocr_capture', 'Включение захвата и OCR...') : uiT('ui.flash.disabling_ocr_capture', 'Отключение захвата и OCR...');
+    setFlash(actionText, 'info');
+    const payload = await callPlugin('galgame_set_ocr_capture_enabled', {
+      capture_enabled: enabled,
+    });
+    setFlash(payload.summary || (enabled ? uiT('ui.flash.ocr_capture_enabled', 'Захват и OCR включены') : uiT('ui.flash.ocr_capture_disabled', 'Захват и OCR отключены')), 'success');
+    refreshAll({ preserveFlash: true, forceInsights: true }).catch((error) => {
+      console.warn('[galgame_plugin ui] refresh after OCR capture toggle failed', error);
+    });
+  } catch (error) {
+    setFlash(error instanceof Error ? error.message : String(error), 'error');
+  }
+}
+
+async function toggleOcrCaptureWithFeedback() {
+  const currentStatus = latestStatus || {};
+  const currentEnabled = Boolean(currentStatus.capture_enabled);
+  const targetEnabled = !currentEnabled;
+  await withButtonPending('ocrCaptureToggleBtn', targetEnabled ? uiT('ui.pending.enabling', 'Включение...') : uiT('ui.pending.disabling', 'Отключение...'), () => setOcrCaptureEnabled(targetEnabled));
+}
+
 function expandAndScrollTo(elementId) {
   const node = document.getElementById(elementId);
   if (!node) {
@@ -8620,6 +8657,12 @@ document.getElementById('ocrWindowRefreshBtn').addEventListener('click', () => {
 document.getElementById('ocrWindowAutoBtn').addEventListener('click', () => {
   clearOcrWindowTargetWithFeedback().catch((error) => { console.error('[galgame] async action failed', error); });
 });
+const ocrCaptureToggleBtnEl = document.getElementById('ocrCaptureToggleBtn');
+if (ocrCaptureToggleBtnEl) {
+  ocrCaptureToggleBtnEl.addEventListener('click', () => {
+    toggleOcrCaptureWithFeedback().catch((error) => { console.error('[galgame] async action failed', error); });
+  });
+}
 document.getElementById('ocrWindowSelectBtn').addEventListener('click', () => {
   openOcrWindowModal().catch((error) => {
     setFlash(error instanceof Error ? error.message : String(error), 'error');
