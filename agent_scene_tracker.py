@@ -24,6 +24,15 @@ class AgentSceneTracker:
         self._summary_schedule_owner_counter = 0
 
     def reset(self, *, scene_id: str = "") -> None:
+        try:
+            from .trace_log import trace as _trace_log_write
+            _trace_log_write(
+                "AGENT",
+                "Сброс сцены/сессии агента",
+                {"scene_id": str(scene_id or "")},
+            )
+        except Exception:
+            pass
         self.scene_memory.clear()
         self.choice_memory.clear()
         self.recent_pushes.clear()

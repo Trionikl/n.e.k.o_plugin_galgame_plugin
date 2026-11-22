@@ -511,12 +511,48 @@ class PollMixin:
             or self._attached_window.pid != target.pid
             or not self._writer.session_id
         ):
+            prev_hwnd = getattr(self._attached_window, "hwnd", 0) if self._attached_window else 0
+            prev_process = getattr(self._attached_window, "process_name", "") if self._attached_window else ""
+            new_hwnd = getattr(target, "hwnd", 0)
+            new_process = getattr(target, "process_name", "")
+            if prev_hwnd != new_hwnd or prev_process != new_process:
+                try:
+                    from .trace_log import trace as _trace_log_write
+                    _trace_log_write(
+                        "TARGET",
+                        "Смена целевого окна/процесса",
+                        {
+                            "prev_hwnd": prev_hwnd,
+                            "new_hwnd": new_hwnd,
+                            "prev_process": prev_process,
+                            "new_process": new_process,
+                            "title": str(getattr(target, "title", "") or "")[:80],
+                            "reason": selection.selection_detail,
+                        },
+                    )
+                except Exception:
+                    pass
+
             if (
                 not self._writer.session_id
                 or self._writer.game_id != _ocr_game_id_from_process(target.process_name or target.title)
             ):
                 self._writer.start_session(target)
                 started_session = True
+                try:
+                    from .trace_log import trace as _trace_log_write
+                    _trace_log_write(
+                        "AGENT",
+                        "Старт новой сессии OCR/игры",
+                        {
+                            "session_id": str(getattr(self._writer, "session_id", "") or ""),
+                            "game_id": str(getattr(self._writer, "game_id", "") or ""),
+                            "process": str(getattr(target, "process_name", "") or ""),
+                            "title": str(getattr(target, "title", "") or "")[:80],
+                        },
+                    )
+                except Exception:
+                    pass
                 if legacy_geometryless_auto_target:
                     self._writer.keep_unknown_scene_until_visual_scene()
                 now = max(now, self._time_fn())

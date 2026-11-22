@@ -447,6 +447,18 @@ class AgentSyncMixin:
             receipt = self._plugin.push_message(**push_kwargs)
             _require_submitted(receipt)
             self._mark_message(outbound, status="delivered", delivered=True)
+            try:
+                from .trace_log import trace as _trace_log_write
+                _trace_log_write(
+                    "AGENT",
+                    "Сообщение/пуш успешно доставлен",
+                    {
+                        "text": str(outbound.get("text") or "")[:120],
+                        "role": str(outbound.get("role") or ""),
+                    },
+                )
+            except Exception:
+                pass
             delivered = True
         except Exception as exc:
             initial_error_type = type(exc).__name__
@@ -481,6 +493,18 @@ class AgentSyncMixin:
                         "initial_error_type": initial_error_type,
                     },
                 )
+                try:
+                    from .trace_log import trace as _trace_log_write
+                    _trace_log_write(
+                        "AGENT",
+                        "Сообщение/пуш успешно доставлен (после повтора)",
+                        {
+                            "text": str(outbound.get("text") or "")[:120],
+                            "role": str(outbound.get("role") or ""),
+                        },
+                    )
+                except Exception:
+                    pass
                 delivered = True
             except asyncio.CancelledError:
                 # A newer observation may cancel this task while it sleeps before

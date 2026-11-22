@@ -987,6 +987,19 @@ class TextMixin:
             or _looks_like_game_overlay_normalized_text(cleaned_text)
             or not _looks_like_ocr_dialogue_normalized_text(cleaned_text)
         ):
+            try:
+                from .trace_log import trace as _trace_log_write
+                _trace_log_write(
+                    "OCR",
+                    "Распознанный текст отклонен (шум / не диалог / оверлей)",
+                    {
+                        "raw_text": raw_text[:120],
+                        "cleaned_text": cleaned_text[:120],
+                        "reason": "dialogue_evidence_rejected",
+                    },
+                )
+            except Exception:
+                pass
             self._complete_dialogue_decision(
                 accepted=False,
                 rejection_reason="dialogue_evidence_rejected",
@@ -1058,6 +1071,19 @@ class TextMixin:
                 capture_content_trusted=bool(getattr(self, "_ocr_capture_content_trusted", True)),
                 capture_untrusted_reason=str(getattr(self, "_ocr_capture_rejected_reason", "") or ""),
             ):
+                try:
+                    from .trace_log import trace as _trace_log_write
+                    _trace_log_write(
+                        "OCR",
+                        "Новый кандидат текста (New text observed / tentative)",
+                        {
+                            "speaker": speaker,
+                            "text": cleaned_text[:120],
+                            "confidence": round(float(ocr_confidence or 0.0), 2),
+                        },
+                    )
+                except Exception:
+                    pass
                 decision_payload = self._line_payload_from_writer(stability="tentative")
                 decision_stability = "tentative"
                 decision_events.append("line_observed")
@@ -1127,6 +1153,20 @@ class TextMixin:
             capture_untrusted_reason=str(getattr(self, "_ocr_capture_rejected_reason", "") or ""),
         )
         if emitted:
+            try:
+                from .trace_log import trace as _trace_log_write
+                _trace_log_write(
+                    "OCR",
+                    "Подтверждена стабильная реплика (Stable line confirmed)",
+                    {
+                        "speaker": speaker,
+                        "text": emitted_text[:120],
+                        "source": text_source,
+                        "confidence": round(float(ocr_confidence or 0.0), 2),
+                    },
+                )
+            except Exception:
+                pass
             decision_payload = self._line_payload_from_writer(stability="stable")
             decision_stability = "stable"
             decision_events.append("line_changed")

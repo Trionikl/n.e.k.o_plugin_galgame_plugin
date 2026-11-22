@@ -643,6 +643,9 @@ def _classification_from_visual(
     return None
 
 
+_LAST_LOGGED_SCREEN_TYPE = ""
+
+
 def _classified(
     screen_type: str,
     confidence: float,
@@ -652,6 +655,24 @@ def _classified(
     debug: dict[str, Any],
     reason: str,
 ) -> ScreenClassification:
+    global _LAST_LOGGED_SCREEN_TYPE
+    if screen_type != _LAST_LOGGED_SCREEN_TYPE:
+        _LAST_LOGGED_SCREEN_TYPE = screen_type
+        try:
+            from .trace_log import trace as _trace_log_write
+            _trace_log_write(
+                "CLASSIFY",
+                f"Смена типа экрана: {screen_type}",
+                {
+                    "stage": screen_type,
+                    "confidence": round(float(confidence), 2),
+                    "reason": reason,
+                    "lines_count": len(lines),
+                },
+            )
+        except Exception:
+            pass
+
     result_debug = dict(debug)
     result_debug["reason"] = reason
     return ScreenClassification(

@@ -644,6 +644,24 @@ class ObserveMixin:
             self._runtime.target_is_foreground = is_foreground
             self._runtime.target_window_visible = target_window_visible
             self._runtime.target_window_minimized = target_window_minimized
+            prev_minimized = getattr(self, "_trace_prev_target_minimized", None)
+            prev_visible = getattr(self, "_trace_prev_target_visible", None)
+            self._trace_prev_target_minimized = target_window_minimized
+            self._trace_prev_target_visible = target_window_visible
+            if prev_minimized is not None and (prev_minimized != target_window_minimized or prev_visible != target_window_visible):
+                try:
+                    from .trace_log import trace as _trace_log_write
+                    _trace_log_write(
+                        "TARGET",
+                        "Смена состояния целевого окна (видимость/сворачивание)",
+                        {
+                            "minimized": target_window_minimized,
+                            "visible": target_window_visible,
+                            "window": str(getattr(target, "title", "") or "")[:80],
+                        },
+                    )
+                except Exception:
+                    pass
             self._runtime.ocr_window_capture_eligible = ocr_window_capture_eligible
             self._runtime.ocr_window_capture_available = bool(
                 ocr_window_capture_eligible
