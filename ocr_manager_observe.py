@@ -821,7 +821,8 @@ class ObserveMixin:
         force: bool = False,
     ) -> dict[str, Any]:
         eligible_windows, excluded_windows = self._scan_window_inventory(force=force)
-        all_candidates = []
+        
+        eligible_dicts = []
         for candidate in eligible_windows:
             cand_dict = candidate.to_dict(
                 is_attached=self._matches_attached_window(candidate),
@@ -833,12 +834,11 @@ class ObserveMixin:
             )
             cand_dict["is_excluded"] = False
             cand_dict["exclude_reason"] = ""
-            all_candidates.append(cand_dict)
+            eligible_dicts.append(cand_dict)
 
-        self_excluded = []
+        non_self_excluded_dicts = []
         for candidate in excluded_windows:
             if candidate.exclude_reason == "excluded_self_window":
-                self_excluded.append(candidate)
                 continue
             cand_dict = candidate.to_dict(
                 is_attached=self._matches_attached_window(candidate),
@@ -850,14 +850,17 @@ class ObserveMixin:
             )
             cand_dict["is_excluded"] = True
             cand_dict["exclude_reason"] = candidate.exclude_reason
-            all_candidates.append(cand_dict)
+            non_self_excluded_dicts.append(cand_dict)
+
+        all_selectable = eligible_dicts + non_self_excluded_dicts
 
         payload = {
             "target_selection_mode": self._manual_target.mode,
             "manual_target": self._manual_target.to_dict(),
-            "candidate_count": len(all_candidates),
+            "candidate_count": len(eligible_windows),
             "excluded_candidate_count": len(excluded_windows),
-            "windows": all_candidates,
+            "windows": eligible_dicts,
+            "all_selectable_windows": all_selectable,
         }
         if include_excluded:
             payload["excluded_windows"] = [
@@ -865,7 +868,7 @@ class ObserveMixin:
                     is_attached=self._matches_attached_window(candidate),
                     is_manual_target=False,
                 )
-                for candidate in self_excluded
+                for candidate in excluded_windows
             ]
         return payload
 
@@ -909,7 +912,7 @@ class ObserveMixin:
         for candidate in excluded_windows:
             if candidate.window_key == normalized_key:
                 if candidate.exclude_reason == "excluded_self_window":
-                    raise ValueError("cannot select self-window as OCR target")
+                    raise ValueError("window_key points to an excluded OCR window")
                 return OcrWindowTarget(
                     mode="manual",
                     window_key=candidate.window_key,

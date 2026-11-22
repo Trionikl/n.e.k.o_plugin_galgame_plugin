@@ -343,10 +343,12 @@ class OcrReaderManager(
         self._capture_target_foreground = False
         self._last_capture_image_hash = ""
         # Кэш результата OCR: ключ — _capture_profile_key (кроп по профилю),
-        # значение — (хэш кадра, text, backend_detail, boxes, ocr_confidence).
-        # Позволяет пропускать инференс, пока кадр не изменился (frame gating).
+        # значение — (хэш кадра, text, backend_detail, boxes, ocr_confidence,
+        # cached_at). Позволяет пропускать инференс, пока кадр не изменился
+        # (frame gating); запись старше _OCR_FRAME_CACHE_MAX_AGE_SECONDS
+        # считается просроченной и перечитывается.
         self._ocr_frame_cache: dict[
-            tuple[float, float, float, float], tuple[str, str, str, list[Any], float]
+            tuple[float, float, float, float], tuple[str, str, str, list[Any], float, float]
         ] = {}
         self._last_capture_source_size: dict[str, float] = {}
         self._last_capture_rect: dict[str, float] = {}

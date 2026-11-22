@@ -517,7 +517,10 @@ def _sanitize_ocr_screen_templates(value: object) -> list[dict[str, Any]]:
 
 
 def _coerce_ocr_capture_backend(value: object, default: str = "dxcam") -> str:
-    normalized = str(value or default).strip().lower()
+    if value is None or str(value).strip() == "":
+        normalized = str(default).strip().lower()
+    else:
+        normalized = str(value).strip().lower()
     # Legacy stored "imagegrab" auto-migrates to "mss" — same GDI capability,
     # mss is faster + cross-platform. The set below intentionally excludes
     # "imagegrab" so the rewritten value sticks once the config is re-saved.
@@ -525,7 +528,9 @@ def _coerce_ocr_capture_backend(value: object, default: str = "dxcam") -> str:
         normalized = "mss"
     if normalized in {"auto", "smart", "dxcam", "mss", "printwindow"}:
         return normalized
-    return default
+    # Unrecognized legacy values fall back to "smart" so sanitized configs
+    # keep the adaptive backend selection instead of guessing.
+    return "smart"
 
 
 def _coerce_screen_awareness_latency_mode(value: object, default: str = "balanced") -> str:
@@ -1337,11 +1342,11 @@ def summarize_status(
     active_data_source: str,
 ) -> str:
     if active_data_source == DATA_SOURCE_OCR_READER and active_session_id:
-        prefix = "Подключено через OCR (резервный режим)"
+        prefix = "已通过 OCR 读取连接（降级模式）"
     elif active_data_source == DATA_SOURCE_MEMORY_READER and active_session_id:
-        prefix = "Подключено через чтение памяти (резервный режим)"
+        prefix = "已通过内存读取连接（降级模式）"
     elif active_data_source == DATA_SOURCE_BRIDGE_SDK and active_session_id:
-        prefix = "Подключено через Bridge SDK"
+        prefix = "已通过 Bridge SDK 连接"
     else:
         prefix = connection_state
     parts = [prefix, f"state={connection_state}", f"mode={mode}"]
@@ -1545,7 +1550,7 @@ def build_ocr_background_status(local_state: dict[str, Any]) -> dict[str, Any]:
         message = "Периодический OCR пытается читать в фоне; результат зависит от видимости окна, его состояния (не свёрнуто) и способа захвата."
     elif ocr_window_capture_available and target_in_background:
         state = "visible_background_readable"
-        message = "OCR может читать видимое окно игры; автопродвижение ждёт, пока окно игры станет активным."
+        message = "OCR 可读取可见游戏窗口；自动推进等待游戏窗口成为前台焦点。"
     elif foreground_resume_pending:
         state = "foreground_resume_pending"
         message = (
@@ -1863,7 +1868,7 @@ def build_primary_diagnosis(local_state: dict[str, Any]) -> dict[str, Any]:
     if ocr_background_status.get("state") == "visible_background_readable":
         return diagnosis(
             "info",
-            "OCR читает текст, автопродвижение ожидает фокус",
+            "OCR 可读，自动输入等待前台",
             (
                 "Целевое окно игры видно и OCR недавно успешно читал текст; сейчас окно не в фокусе, "
                 "поэтому автопродвижение приостановлено, чтобы избежать ошибочного ввода."
@@ -1909,10 +1914,10 @@ def build_primary_diagnosis(local_state: dict[str, Any]) -> dict[str, Any]:
     if stable_block_reason == "waiting_for_repeat" and candidate_age_seconds > 8.0:
         return diagnosis(
             "warning",
-            "Подтверждение реплики OCR занимает слишком много времени",
+            "OCR 候选台词确认过慢",
             (
-                f"Кандидат реплики ожидает уже {candidate_age_seconds:.1f} с. "
-                "Обычно это означает, что следующий цикл OCR не успел запуститься вовремя или результаты распознавания нестабильны."
+                f"候选台词已经等待 {candidate_age_seconds:.1f}s，"
+                "通常表示下一轮 OCR 没有及时跑起来，或两轮识别结果不稳定。"
             ),
             [
                 _diagnosis_action("line_details", "Подробности распознавания"),
@@ -2712,7 +2717,8 @@ def _build_status_payload_unchecked(
         ),
         "active_session_id": state.active_session_id,
         "active_data_source": state.active_data_source,
-        "capture_enabled": bool(getattr(state, "capture_enabled", False)),
+        # None — пользователь не переключал кнопкой: захват не заблокирован.
+        "capture_enabled": getattr(state, "capture_enabled", None) is not False,
         "stream_reset_pending": state.stream_reset_pending,
         "last_seq": state.last_seq,
         "last_error": last_error,

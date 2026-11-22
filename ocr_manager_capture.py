@@ -54,6 +54,7 @@ from .ocr_runtime_types import (
     _BACKGROUND_HASH_MIN_INTERVAL_SECONDS,
     _CAPTURE_BACKEND_PRINTWINDOW,
     _OCR_FOLLOWUP_CONFIRM_DELAY_SECONDS,
+    _OCR_FRAME_CACHE_MAX_AGE_SECONDS,
     _OCR_MAX_ABANDONED_CAPTURE_WORKERS,
     _STALE_CAPTURE_FRAME_THRESHOLD,
     _builtin_capture_profile_for_target_stage,
@@ -1096,10 +1097,13 @@ class CaptureMixin:
         capture_hash_duration = max(0.0, self._time_fn() - hash_started_at)
         ocr_started_at = self._time_fn()
         # Frame gating: если кроп по текущему профилю не изменился (хэш
-        # кадра совпал с закешированным), повторно используем результат
+        # кадра совпал с закешированным) и кэш свежий (не старше
+        # _OCR_FRAME_CACHE_MAX_AGE_SECONDS), повторно используем результат
         # прошлого распознавания и не вызываем инференс. Повторный текст
         # продолжает питать stability-счётчик как раньше, а смена реплики
-        # меняет хэш — полный OCR срабатывает немедленно.
+        # меняет хэш — полный OCR срабатывает немедленно. Просроченные
+        # записи перечитываются даже на неизменном кадре, чтобы текст не
+        # застревал на первой реплике из-за кэша.
         ocr_skipped_reason = ""
         cached_entry = (
             self._ocr_frame_cache.get(self._capture_profile_key(profile))
@@ -1107,8 +1111,15 @@ class CaptureMixin:
             and capture_hash
             else None
         )
+        cached_entry_fresh = False
         if cached_entry is not None and cached_entry[0] == capture_hash:
-            _cached_hash, cached_text, _cached_detail, cached_boxes, cached_confidence = (
+            cached_at = float(cached_entry[5])
+            cached_entry_fresh = (
+                cached_at <= 0.0
+                or self._time_fn() - cached_at < _OCR_FRAME_CACHE_MAX_AGE_SECONDS
+            )
+        if cached_entry_fresh:
+            _cached_hash, cached_text, _cached_detail, cached_boxes, cached_confidence, _at = (
                 cached_entry
             )
             extraction = OcrExtractionResult(
@@ -1132,6 +1143,7 @@ class CaptureMixin:
                     str(extraction.backend_detail or ""),
                     list(extraction.boxes or []),
                     float(extraction.ocr_confidence or 0.0),
+                    float(self._time_fn()),
                 )
                 # Не даём кэшу разрастаться: диалог/меню/фолбэк — несколько кропов.
                 while len(self._ocr_frame_cache) > 4:

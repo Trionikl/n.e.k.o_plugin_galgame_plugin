@@ -1267,5 +1267,13 @@
   "ui.current_line.live_source_stable": "確定されたリプライク",
   "ui.current_line.live_source_observed": "候補（観察されたリプライク）",
   "ui.current_line.live_source_raw": "最新の raw OCR",
-  "ui.pipeline.agent.read_only_title_mode": "Agent は{mode}モード：自動クリックは無効です"
+  "ui.pipeline.agent.read_only_title_mode": "Agent は{mode}モード：自動クリックは無効です",
+  "ui.confirm.ocr_profile_clear": "OCR スクリーンショット校正をクリアしますか？この操作は元に戻せません。",
+  "ui.confirm.ocr_profile_rollback": "推奨 OCR キャリブレーションをロールバックしますか？この操作は元に戻せません。",
+  "ui.confirm.trace_clear": "trace ログ (galgame_trace.log) をクリアしますか？イベント履歴は復元できません。",
+  "ui.confirm.trace_disable": "trace ログ記録を無効にしますか？再有効化するまで新しいイベントは保存されません。",
+  "ui.install.capture_backend.dxcam_fallback_chip": "一時フォールバック",
+  "ui.install.capture_backend.dxcam_fallback_meta": "DXcam を一時的に使用できません（ゲームウィンドウが前面にあるか確認してください）— {active} でキャプチャを継続します。DXcam 設定は保持され、自動的に再試行されます。",
+  "ui.pipeline.ocr.background_throttled_body": "ゲームウィンドウが前面にないため、リソース節約のためキャプチャ頻度を下げています。",
+  "ui.pipeline.ocr.background_throttled_title": "バックグラウンドモード：ポーリング間隔を延長"
 }

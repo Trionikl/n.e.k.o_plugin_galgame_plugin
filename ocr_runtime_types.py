@@ -220,6 +220,7 @@ __all__ = [
     "_OCR_DIALOGUE_STRONG_PUNCTUATION_RE",
     "_OCR_DIALOGUE_WEAK_PUNCTUATION_RE",
     "_OCR_FOLLOWUP_CONFIRM_DELAY_SECONDS",
+    "_OCR_FRAME_CACHE_MAX_AGE_SECONDS",
     "_OCR_LINE_ID_MAX_COLLISION_SUFFIX",
     "_OCR_MAX_ABANDONED_CAPTURE_WORKERS",
     "_OCR_PREPARE_MAX_LONG_EDGE",
@@ -364,6 +365,13 @@ _KEYBOARD_ADVANCE_VK_CODES = frozenset({
     0x28,  # Down
 })
 _OCR_FOLLOWUP_CONFIRM_DELAY_SECONDS = 0.18
+# TTL кэша результата OCR по хэшу кадра (frame gating): старше срока
+# инференс выполняется заново, даже если кадр не изменился. Так картинка,
+# внешне не меняющаяся (например, подсветка выбора уже схлопнулась или
+# advance уже случился), не «залипает» со старым текстом: реплика всё
+# равно перечитывается по расписанию, а в горячем цикле тики внутри TTL
+# продолжают идти из кэша и не грузят CPU/GPU.
+_OCR_FRAME_CACHE_MAX_AGE_SECONDS = 1.0
 _OCR_CAPTURE_TIMEOUT_SECONDS = 12.0
 _OCR_MAX_ABANDONED_CAPTURE_WORKERS = 1
 # 收尾时等在飞 capture 跑完的上限。

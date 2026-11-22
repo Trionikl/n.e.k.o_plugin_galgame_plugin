@@ -12,6 +12,7 @@ history_events_limit = 500
 history_lines_limit = 200
 history_choices_limit = 50
 dedupe_window_limit = 64
+tts_output_pipeline = "agent"
 warmup_replay_bytes_limit = 65536
 warmup_replay_events_limit = 50
 default_mode = "narrator"

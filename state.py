@@ -42,7 +42,9 @@ class GalgameSharedState:
     ocr_reader_runtime: dict[str, Any] = field(default_factory=dict)
     ocr_capture_profiles: dict[str, dict[str, Any]] = field(default_factory=dict)
     ocr_window_target: dict[str, Any] = field(default_factory=dict)
-    capture_enabled: bool = False
+    # override пользователя над захватом OCR: None — не задан (не блокируем),
+    # False — явно выключен кнопкой, True — явно включен.
+    capture_enabled: bool | None = None
     context_snapshot: dict[str, Any] = field(default_factory=dict)
     character_profiles: dict[str, dict[str, Any]] = field(default_factory=dict)
     active_scene_characters: list[str] = field(default_factory=list)

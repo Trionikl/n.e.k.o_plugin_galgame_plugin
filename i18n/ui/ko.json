@@ -1267,5 +1267,13 @@
   "ui.current_line.live_source_stable": "확정 대사",
   "ui.current_line.live_source_observed": "후보(관측된 대사)",
   "ui.current_line.live_source_raw": "최신 raw OCR",
-  "ui.pipeline.agent.read_only_title_mode": "Agent가 {mode} 모드입니다: 자동 클릭이 꺼져 있습니다"
+  "ui.pipeline.agent.read_only_title_mode": "Agent가 {mode} 모드입니다: 자동 클릭이 꺼져 있습니다",
+  "ui.confirm.ocr_profile_clear": "OCR 스크린샷 보정을 지우시겠습니까? 이 작업은 되돌릴 수 없습니다.",
+  "ui.confirm.ocr_profile_rollback": "권장 OCR 스크린샷 보정을 되돌리시겠습니까? 이 작업은 되돌릴 수 없습니다.",
+  "ui.confirm.trace_clear": "trace 로그(galgame_trace.log)를 지우시겠습니까? 이벤트 기록은 복구할 수 없습니다.",
+  "ui.confirm.trace_disable": "trace 로그 기록을 비활성화하시겠습니까? 다시 켤 때까지 새 이벤트는 저장되지 않습니다.",
+  "ui.install.capture_backend.dxcam_fallback_chip": "임시 폴백",
+  "ui.install.capture_backend.dxcam_fallback_meta": "DXcam를 일시적으로 사용할 수 없습니다(게임 창이 전면에 있는지 확인하세요) — {active}로 캡처가 계속됩니다. DXcam 선택은 유지되며 자동으로 재시도합니다.",
+  "ui.pipeline.ocr.background_throttled_body": "게임 창이 전면에 있지 않아 자원 절약을 위해 캡처 빈도를 낮춥니다.",
+  "ui.pipeline.ocr.background_throttled_title": "백그라운드 모드: 폴링 간격 증가"
 }

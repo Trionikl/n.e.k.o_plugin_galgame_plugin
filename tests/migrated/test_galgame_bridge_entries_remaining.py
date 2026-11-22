@@ -40,8 +40,9 @@ def test_entry_declarations_preserve_public_ids_and_rapidocr_versions() -> None:
                 if entry_id == "galgame_set_rapidocr_lang":
                     schema = ast.literal_eval(kwargs["input_schema"])
                     rapidocr_versions.update(schema["properties"]["ocr_version"]["enum"])
-    assert len(ids) == 44
+    assert len(ids) == 45
     assert {"galgame_bind_game", "galgame_agent_command", "galgame_get_story_so_far"} <= ids
+    assert {"galgame_set_ocr_capture_enabled"} <= ids
     assert {
         "galgame_log_toggle",
         "galgame_log_clear",

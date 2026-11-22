@@ -402,30 +402,6 @@ class GalgamePlugin(
         self._bridge_tick_last_duration_seconds = 0.0
         self._bridge_tick_last_error = ""
         self._bridge_tick_launch_count = 0
-    def _load_ocr_target_state(self) -> dict[str, Any]:
-        try:
-            path = self.data_path("ocr_target_state.json")
-            if path.is_file():
-                raw = json.loads(path.read_text(encoding="utf-8"))
-                if isinstance(raw, dict):
-                    return raw
-        except (FileNotFoundError, json.JSONDecodeError, OSError, Exception):
-            pass
-        return {"last_window_key": "", "capture_enabled": False}
-
-    def _save_ocr_target_state(self, state_dict: dict[str, Any]) -> None:
-        try:
-            path = self.data_path("ocr_target_state.json")
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp_path = path.with_suffix(path.suffix + ".tmp")
-            with tmp_path.open("w", encoding="utf-8") as f:
-                json.dump(state_dict, f, ensure_ascii=False, indent=2)
-                f.flush()
-                os.fsync(f.fileno())
-            tmp_path.replace(path)
-        except Exception as exc:
-            _log_plugin_noncritical(self.logger, "warning", "failed to save ocr target state: {}", exc)
-
         self._bridge_tick_shutdown_requested = False
         self._startup_ui_pending = False
         self._pending_ocr_advance_captures = 0
@@ -454,6 +430,30 @@ class GalgamePlugin(
             "galgame_get_story_so_far": deque(maxlen=1),
             "galgame_get_push_history": deque(maxlen=10),
         }
+
+    def _load_ocr_target_state(self) -> dict[str, Any] | None:
+        try:
+            path = self.data_path("ocr_target_state.json")
+            if path.is_file():
+                raw = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    return raw
+        except (FileNotFoundError, json.JSONDecodeError, OSError, Exception):
+            pass
+        return None
+
+    def _save_ocr_target_state(self, state_dict: dict[str, Any]) -> None:
+        try:
+            path = self.data_path("ocr_target_state.json")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp_path = path.with_suffix(path.suffix + ".tmp")
+            with tmp_path.open("w", encoding="utf-8") as f:
+                json.dump(state_dict, f, ensure_ascii=False, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            tmp_path.replace(path)
+        except Exception as exc:
+            _log_plugin_noncritical(self.logger, "warning", "failed to save ocr target state: {}", exc)
 
     def _not_configured_message(self) -> str:
         return self.i18n.t(
@@ -2168,7 +2168,10 @@ class GalgamePlugin(
             and self._ocr_reader_manager is not None
             and bool(getattr(self._cfg, "ocr_reader_fast_loop_enabled", False))
             and bool(getattr(self._cfg, "ocr_reader_enabled", False))
-            and bool(getattr(self._state, "capture_enabled", False))
+            # capture_enabled: False — пользователь явно выключил захват кнопкой.
+            # None/True не блокируют: дефолтное поведение fast loop не зависит
+            # от явного состояния (startup проставляет bool из сохранённого файла).
+            and getattr(self._state, "capture_enabled", None) is not False
             and getattr(self._cfg, "reader_mode", READER_MODE_AUTO) != READER_MODE_MEMORY
             and self._cfg.ocr_reader_trigger_mode == OCR_TRIGGER_MODE_INTERVAL
         )
@@ -3309,13 +3312,22 @@ class GalgamePlugin(
         self._ocr_reader_manager.update_window_target(self._state.ocr_window_target)
 
         target_state = self._load_ocr_target_state()
-        capture_enabled = bool(target_state.get("capture_enabled", False))
-        last_window_key = str(target_state.get("last_window_key", "")).strip()
+        # None — файла состояния нет (пользователь ещё не переключал кнопкой):
+        # не блокируем захват и не форсируем запуск. True/False — явный выбор.
+        capture_enabled = (
+            target_state.get("capture_enabled") if target_state else None
+        )
+        if capture_enabled not in (True, False):
+            capture_enabled = None
+        last_window_key = str((target_state or {}).get("last_window_key") or "").strip()
 
         self._state.capture_enabled = capture_enabled
         if last_window_key:
             try:
-                window_target = self._ocr_reader_manager.resolve_manual_window_target(last_window_key)
+                window_target = await asyncio.to_thread(
+                    self._ocr_reader_manager.resolve_manual_window_target,
+                    last_window_key,
+                )
                 self._state.ocr_window_target = json_copy(window_target)
                 self._ocr_reader_manager.update_window_target(window_target)
             except Exception as exc:
@@ -3537,10 +3549,11 @@ class GalgamePlugin(
         now = time.monotonic()
         # TTL gate: prevent bridge_tick, advance monitor, and build_status_payload
         # paths from refreshing foreground state repeatedly in a short window.
+        last_refresh_at = getattr(self, "_last_ocr_foreground_refresh_at", 0.0)
         if (
             not force
-            and self._last_ocr_foreground_refresh_at > 0.0
-            and now - self._last_ocr_foreground_refresh_at < _OCR_FOREGROUND_REFRESH_TTL_SECONDS
+            and last_refresh_at > 0.0
+            and now - last_refresh_at < _OCR_FOREGROUND_REFRESH_TTL_SECONDS
         ):
             return
         try:
@@ -3548,7 +3561,7 @@ class GalgamePlugin(
         except Exception as exc:
             self._record_error(
                 make_error(
-                    f"ocr_reader foreground refresh failed: {exc}",
+                    f"не удалось обновить переднее окно OCR: {exc}",
                     source="ocr_reader",
                     kind="warning",
                 )

@@ -1267,5 +1267,13 @@
   "ui.current_line.live_source_stable": "已確認台詞",
   "ui.current_line.live_source_observed": "候選（觀察到的台詞）",
   "ui.current_line.live_source_raw": "最新 raw OCR",
-  "ui.pipeline.agent.read_only_title_mode": "Agent 處於{mode}模式：自動點擊已關閉"
+  "ui.pipeline.agent.read_only_title_mode": "Agent 處於{mode}模式：自動點擊已關閉",
+  "ui.confirm.ocr_profile_clear": "清除 OCR 截圖校正？此操作無法復原。",
+  "ui.confirm.ocr_profile_rollback": "回復建議的 OCR 截圖校正？此操作無法復原。",
+  "ui.confirm.trace_clear": "清除 trace 日誌 (galgame_trace.log)？事件歷史無法復原。",
+  "ui.confirm.trace_disable": "停用 trace 日誌記錄？重新啟用前新事件將停止儲存。",
+  "ui.install.capture_backend.dxcam_fallback_chip": "暫時回退",
+  "ui.install.capture_backend.dxcam_fallback_meta": "DXcam 暫不可用（請確認遊戲視窗在前景）— 改用 {active} 繼續擷取。DXcam 選擇保留，稍後將自動重試。",
+  "ui.pipeline.ocr.background_throttled_body": "遊戲視窗不在前景，為節省資源降低擷取頻率。",
+  "ui.pipeline.ocr.background_throttled_title": "背景模式：降低輪詢頻率"
 }

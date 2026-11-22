@@ -637,10 +637,12 @@ def test_smart_background_uses_only_printwindow(
     assert all(item.calls == 0 for item in pixel_backends)
 
 
-def test_plugin_default_capture_backend_is_smart() -> None:
+def test_plugin_default_capture_backend_is_dxcam() -> None:
     repo_root = Path(__file__).resolve().parents[2]
     config = tomllib.loads(
         (repo_root / "plugin.toml").read_text(encoding="utf-8")
     )
 
-    assert config["ocr_reader"]["capture_backend"] == "smart"
+    # Стартовый дефолт — DXcam; 'smart' остаётся фолбэком только для
+    # невалидных значений при очистке конфига (см. _coerce_ocr_capture_backend).
+    assert config["ocr_reader"]["capture_backend"] == "dxcam"

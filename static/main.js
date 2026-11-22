@@ -5813,6 +5813,7 @@ function renderOcrWindowListToNode(node, windows) {
           item.is_attached ? `<span class="status-chip active">${escapeHtml(uiT('ui.window.attached', 'Сейчас подключено'))}</span>` : '',
           item.is_foreground ? `<span class="status-chip">${escapeHtml(uiT('ui.window.foreground', 'Переднее окно'))}</span>` : '',
           item.is_manual_target ? `<span class="status-chip active">${escapeHtml(uiT('ui.window.manual_locked', 'Ручная блокировка'))}</span>` : '',
+          item.is_excluded ? `<span class="status-chip warning">${escapeHtml(formatOcrWindowReason(item.exclude_reason || 'excluded'))}</span>` : '',
         ].filter(Boolean).join('');
         return `
           <article class="list-card compact">
@@ -5853,7 +5854,7 @@ function renderOcrWindowTargetSnapshot(snapshot, status = latestStatus) {
   const modal = document.getElementById('ocrWindowModal');
   if (modal && !modal.hidden) {
     const modalList = document.getElementById('ocrWindowList');
-    renderOcrWindowListToNode(modalList, windows);
+    renderOcrWindowListToNode(modalList, snapshot.all_selectable_windows || windows);
   }
 
   renderPreservingScroll(excludedNode, () => {
@@ -7768,7 +7769,7 @@ async function openOcrWindowModal() {
     setFlash(uiT('ui.flash.ocr_window_refresh_failed', 'Не удалось обновить список окон OCR. Попробуйте позже.'), 'warning');
   }
   const snapshot = latestOcrWindowSnapshot || {};
-  renderOcrWindowListToNode(modalList, snapshot.windows || []);
+  renderOcrWindowListToNode(modalList, snapshot.all_selectable_windows || snapshot.windows || []);
 }
 
 function closeOcrWindowModal() {

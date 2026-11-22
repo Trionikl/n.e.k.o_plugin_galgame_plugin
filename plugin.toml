@@ -181,6 +181,7 @@ screen_awareness_model_min_confidence = 0.55
 screen_templates = []
 screen_type_transition_emit = true
 known_screen_timeout_seconds = 5.0
+frame_cache_enabled = true
 
 [rapidocr]
 enabled = true
@@ -197,6 +198,7 @@ ocr_version = "PP-OCRv4"
 # Auto-detect game text language and switch RapidOCR recognition models when
 # the target model is already available. Set false to always use lang_type.
 auto_detect_lang = true
+use_cls = false
 
 [plugin.ui]
 enabled = true
