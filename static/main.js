@@ -4274,10 +4274,10 @@ const INSPECTOR_DEFAULT = {
 };
 
 const INSPECTOR_DATA = [
-  { selector: '#modeSwitch .mode-btn[data-mode="narrator"], #modeSelect option[value="narrator"]', title: 'Режим «Рассказчик»', desc: 'Озвучивает/пересказывает новые реплики без автоматических действий в игре.', on: 'Плагин отправляет narration по сцене согласно выбранному TTS-конвейеру.', off: 'Переключите режим (компаньон, советник, тихий), чтобы изменить поведение.' },
-  { selector: '#modeSwitch .mode-btn[data-mode="choice_advisor"], #modeSelect option[value="choice_advisor"]', title: 'Режим «Советник по выбору»', desc: 'Помогает с вариантами выбора и сопровождает сцену с акцентом на решения.', on: 'Плагин анализирует варианты и даёт советы/подсказки по выбору.', off: 'При смене режима советы по выбору и связанная активность советника отключаются.' },
-  { selector: '#modeSwitch .mode-btn[data-mode="companion"], #modeSelect option[value="companion"]', title: 'Режим «Компаньон»', desc: 'Сопровождает чтение и даёт контекст без автокликов по вариантам.', on: 'Плагин может комментировать происходящее, но не управляет игрой.', off: 'При смене режима компаньонские подсказки перестанут отправляться.' },
-  { selector: '#modeSwitch .mode-btn[data-mode="silent"], #modeSelect option[value="silent"]', title: 'Тихий режим', desc: 'Минимум вмешательства и сообщений от агента.', on: 'Агент не будет активно подсказывать/озвучивать от себя.', off: 'Выберите другой режим, чтобы включить помощь, рассказ или советы.' },
+  { selector: '#modeSwitch .mode-btn[data-mode="narrator"], #modeSelect option[value="narrator"]', title: 'Режим «Рассказчик»', desc: 'Озвучивает и пересказывает новые реплики в реальном времени.', on: 'Агент озвучивает новые реплики сцены через выбранный TTS-конвейер.', off: 'Переключите режим, чтобы изменить поведение.', onLabel: 'Активность в режиме:', offLabel: 'При переключении режима:' },
+  { selector: '#modeSwitch .mode-btn[data-mode="choice_advisor"], #modeSelect option[value="choice_advisor"]', title: 'Режим «Советник по выбору»', desc: 'Помогает анализировать варианты развития сюжета и принимать решения.', on: 'Агент подсказывает лучшие варианты выбора и оценивает последствия.', off: 'Советник по выбору отключается.', onLabel: 'Активность в режиме:', offLabel: 'При переключении режима:' },
+  { selector: '#modeSwitch .mode-btn[data-mode="companion"], #modeSelect option[value="companion"]', title: 'Режим «Компаньон»', desc: 'Эмоционально сопровождает чтение новеллы и комментирует происходящее.', on: 'Агент дает контекстные комментарии и реплики-реакции на сюжет.', off: 'Компаньонские реплики перестают отправляться.', onLabel: 'Активность в режиме:', offLabel: 'При переключении режима:' },
+  { selector: '#modeSwitch .mode-btn[data-mode="silent"], #modeSelect option[value="silent"]', title: 'Тихий режим', desc: 'Фоновый мониторинг без активных голосовых подсказок и уведомлений.', on: 'Агент работает в фоновом режиме: распознает текст через OCR, логирует реплики и отслеживает состояние сцены, но не озвучивает их и не выдает подсказок.', off: 'При переключении на другой режим возобновляются активные подсказки и озвучка.', onLabel: 'Поведение агента:', offLabel: 'При переключении режима:' },
   { selector: '#ttsPipelineSwitch .pipeline-btn[data-pipeline="agent"]', title: 'TTS: через агента', desc: 'Текст narration подготавливается агентом/LLM перед передачей в конвейер озвучки.', on: 'Реплики проходят через агентский путь (режим диктора).', off: 'Выберите «Напрямую» или «Выкл», чтобы изменить конвейер.' },
   { selector: '#ttsPipelineSwitch .pipeline-btn[data-pipeline="direct"]', title: 'TTS: напрямую', desc: 'Передача текста narration без LLM-фильтра диктора (ближе к исходной реплике).', on: 'Используется прямой текстовый путь narration.', off: 'Выберите «Через агента» или «Выкл».' },
   { selector: '#ttsPipelineSwitch .pipeline-btn[data-pipeline="off"]', title: 'TTS: выкл', desc: 'Отключает TTS-конвейер рассказчика.', on: 'Новые реплики не отправляются в озвучку.', off: 'Выберите «Через агента» или «Напрямую», чтобы включить озвучку.' },
@@ -4308,6 +4308,8 @@ function showInspectorEntry(entry) {
   const desc = document.getElementById('inspectorDesc');
   const on = document.getElementById('inspectorOn');
   const off = document.getElementById('inspectorOff');
+  const labelOn = document.getElementById('inspectorLabelOn');
+  const labelOff = document.getElementById('inspectorLabelOff');
   if (!title || !hint || !details || !desc || !on || !off) return;
   if (!entry) {
     title.textContent = uiT(INSPECTOR_DEFAULT.titleKey, INSPECTOR_DEFAULT.titleFallback);
@@ -4317,6 +4319,14 @@ function showInspectorEntry(entry) {
     desc.textContent = '';
     on.textContent = '';
     off.textContent = '';
+    if (labelOn) {
+      labelOn.textContent = uiT('ui.inspector.label_on', 'Что будет, если включить:');
+      labelOn.setAttribute('data-i18n', 'ui.inspector.label_on');
+    }
+    if (labelOff) {
+      labelOff.textContent = uiT('ui.inspector.label_off', 'Что будет, если выключить / переключить:');
+      labelOff.setAttribute('data-i18n', 'ui.inspector.label_off');
+    }
     return;
   }
   title.textContent = entry.title || uiT(INSPECTOR_DEFAULT.titleKey, INSPECTOR_DEFAULT.titleFallback);
@@ -4325,6 +4335,25 @@ function showInspectorEntry(entry) {
   desc.textContent = entry.desc || '';
   on.textContent = entry.on || '';
   off.textContent = entry.off || '';
+
+  if (labelOn) {
+    if (entry.onLabel) {
+      labelOn.textContent = entry.onLabel;
+      labelOn.removeAttribute('data-i18n');
+    } else {
+      labelOn.textContent = uiT('ui.inspector.label_on', 'Что будет, если включить:');
+      labelOn.setAttribute('data-i18n', 'ui.inspector.label_on');
+    }
+  }
+  if (labelOff) {
+    if (entry.offLabel) {
+      labelOff.textContent = entry.offLabel;
+      labelOff.removeAttribute('data-i18n');
+    } else {
+      labelOff.textContent = uiT('ui.inspector.label_off', 'Что будет, если выключить / переключить:');
+      labelOff.setAttribute('data-i18n', 'ui.inspector.label_off');
+    }
+  }
 }
 
 function initInspectorPanel() {
