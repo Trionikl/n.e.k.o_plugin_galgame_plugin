@@ -264,7 +264,17 @@ class CaptureMixin:
     def _record_capture_error(self, *, now: float, error: Exception) -> None:
         if not self._last_capture_attempt_at:
             self._last_capture_attempt_at = utc_now_iso(now)
-        self._last_capture_error = str(error)
+        err_str = str(error)
+        if err_str != self._last_capture_error:
+            self._last_capture_error = err_str
+            try:
+                _trace_log_write(
+                    "CAPTURE",
+                    f"Сбой захвата: {err_str}",
+                    {"error": err_str, "status": "stalled"}
+                )
+            except Exception:
+                pass
 
 
     @staticmethod

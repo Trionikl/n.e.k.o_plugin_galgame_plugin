@@ -8331,11 +8331,14 @@ function describeTraceStatus(payload) {
   const size = Number(data.file_size || 0);
   const ageRaw = data.last_write_age_s;
   const age = (ageRaw === null || ageRaw === undefined) ? null : Number(ageRaw);
+  const payloadAgeRaw = data.last_payload_age_s;
+  const payloadAge = (payloadAgeRaw === null || payloadAgeRaw === undefined) ? null : Number(payloadAgeRaw);
+  const isStale = Boolean(data.is_stale || payloadAge === null || payloadAge > 10);
   const writeError = String(data.write_error || '');
   const probeOk = Boolean(data.probe && data.probe.ok);
   const probeReason = String((data.probe && data.probe.reason) || '');
   const lines = Array.isArray(data.last_lines) ? data.last_lines : [];
-  return { enabled, size, age, writeError, probeOk, probeReason, lines };
+  return { enabled, size, age, payloadAge, isStale, writeError, probeOk, probeReason, lines };
 }
 
 async function refreshTraceHealth({ probe = false } = {}) {
@@ -8376,9 +8379,9 @@ async function refreshTraceHealth({ probe = false } = {}) {
       }
     }
     const sizeText = formatTraceSize(info.size);
-    const ageText = info.age === null
+    const ageText = info.payloadAge === null
       ? 'записей ещё не было'
-      : `последняя запись ${info.age.toFixed(1)} с назад`;
+      : `последняя запись ${info.payloadAge.toFixed(1)} с назад`;
     if (!info.enabled) {
       renderTraceHealth({
         state: 'disabled',
@@ -8397,21 +8400,20 @@ async function refreshTraceHealth({ probe = false } = {}) {
       });
       return;
     }
-    const writing = info.probeOk || sizeGrew || recentWrite
-      || ((Date.now() - traceHealthLastGrowthAt) <= TRACE_HEALTH_STALE_MS);
+    const writing = info.enabled && !info.writeError && !info.isStale;
     if (writing) {
       renderTraceHealth({
         state: 'writing',
         text: 'Логи пишутся',
-        meta: `${sizeText} · ${ageText}${info.probeOk ? ' · проба записи OK' : ''}`,
+        meta: `${sizeText} · ${ageText}`,
         lines: info.lines,
       });
       return;
     }
     renderTraceHealth({
       state: 'stalled',
-      text: 'Логи НЕ пишутся, хотя трассировка включена',
-      meta: `${sizeText} · ${ageText}${info.probeReason ? ` · проба: ${info.probeReason}` : ''}`,
+      text: 'Логи не ведутся',
+      meta: info.payloadAge !== null ? `Простой ${Math.round(info.payloadAge)} с · нет событий захвата` : 'Ожидание событий',
       lines: info.lines,
     });
   } catch (error) {

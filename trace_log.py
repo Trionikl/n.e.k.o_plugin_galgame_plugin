@@ -43,6 +43,7 @@ class _TraceLogger:
         # «пишется / не пишется» определяется по факту роста файла и
         # свежести последней записи, а не по положению чекбокса.
         self._last_write_wall = 0.0
+        self._last_payload_write_wall = 0.0
         self._last_write_size = 0
         self._write_error = ""
         self._writes_total = 0
@@ -116,7 +117,10 @@ class _TraceLogger:
                 with open(self._path, "a", encoding="utf-8") as fh:
                     fh.write(line + "\n")
                 self._writes_total += 1
-                self._last_write_wall = time.time()
+                now = time.time()
+                self._last_write_wall = now
+                if str(category).upper() != "HEALTH":
+                    self._last_payload_write_wall = now
                 try:
                     self._last_write_size = int(self._path.stat().st_size)
                 except OSError:
@@ -203,6 +207,11 @@ class _TraceLogger:
                 if self._last_write_wall > 0.0
                 else None
             )
+            payload_age = (
+                max(0.0, now_wall - self._last_payload_write_wall)
+                if self._last_payload_write_wall > 0.0
+                else None
+            )
             lines = self._read_tail_lines_locked(max_lines) if exists else []
             return {
                 "initialized": self._initialized,
@@ -211,6 +220,8 @@ class _TraceLogger:
                 "file_size": size,
                 "file_mtime": round(mtime, 3),
                 "last_write_age_s": round(age, 2) if age is not None else None,
+                "last_payload_age_s": round(payload_age, 2) if payload_age is not None else None,
+                "is_stale": bool(payload_age is None or payload_age > 10.0),
                 "writes_total": self._writes_total,
                 "write_failures": self._write_failures,
                 "write_error": self._write_error,
