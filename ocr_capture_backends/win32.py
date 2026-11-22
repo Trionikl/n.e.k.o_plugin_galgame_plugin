@@ -137,8 +137,12 @@ class Win32CaptureBackend:
         logger=None,
         selection: str = _CAPTURE_BACKEND_AUTO,
         occlusion_checker: Callable[[DetectedGameWindow, OcrCaptureProfile], bool] | None = None,
+        printwindow_background_fallback: bool = False,
     ) -> None:
         self._logger = logger
+        # Разрешён ли молчаливый рерут пиксельных бэкендов в PrintWindow,
+        # когда окно игры ушло из фокуса (см. GalgameBridgeConfig).
+        self._printwindow_background_fallback = bool(printwindow_background_fallback)
         self.selection = str(selection or _CAPTURE_BACKEND_AUTO).strip().lower()
         # Legacy "imagegrab" selection migrates to MSS (same GDI capability, faster + cross-platform).
         if self.selection == _CAPTURE_BACKEND_IMAGEGRAB:
@@ -515,22 +519,28 @@ class Win32CaptureBackend:
                     # Окно ушло из фокуса (или зафиксирована потеря
                     # foreground во время захвата): пиксельные бэкенды
                     # (DXcam/MSS/PyAutoGUI) фоновое окно физически не
-                    # снимают. Автоматически переключаемся на PrintWindow
-                    # (рендер в DC, фокус не нужен), чтобы OCR-чтение
-                    # продолжалось в фоне, а capture_failed не блокировал
-                    # агента. Раньше фолбэк работал только в режиме `smart`.
-                    # Маркер окклюзии в несмарт-режимах НЕ попадает в фолбэк:
-                    # явная окклюзия пиксельного кадра остаётся жёсткой
-                    # ошибкой качества (смысл — не читать чужие пиксели как
-                    # свои). В `smart` же рерут при окклюзии намеренный:
-                    # там PrintWindow — штатный способ снять закрытый кадр.
+                    # снимают. По умолчанию (флаг выключен) фолбэк в
+                    # PrintWindow запрещён: на DirectX-рендере он часто
+                    # возвращает чёрные кадры (low_information_frame),
+                    # поэтому потеря фокуса остаётся ошибкой захвата, а
+                    # менеджер переводит поток в тихую паузу. Флаг
+                    # `capture_printwindow_background_fallback` возвращает
+                    # прежнее поведение (PrintWindow читает фоновое окно
+                    # через DC). В `smart` рерут при потере фокуса
+                    # намеренный и от флага не зависит. Маркер окклюзии в
+                    # несмарт-режимах НЕ попадает в фолбэк: явная окклюзия
+                    # пиксельного кадра остаётся жёсткой ошибкой качества.
                     if (
                         "capture_region_occluded_by_other_window" in str(exc)
                         and self.selection != _CAPTURE_BACKEND_SMART
                     ):
                         background_chain = []
-                    else:
+                    elif self.selection == _CAPTURE_BACKEND_SMART:
                         background_chain = self._background_screen_capture_backends()
+                    elif self._printwindow_background_fallback:
+                        background_chain = self._background_screen_capture_backends()
+                    else:
+                        background_chain = []
                     if (
                         backend is not self._printwindow_backend
                         and self.selection != _CAPTURE_BACKEND_PRINTWINDOW

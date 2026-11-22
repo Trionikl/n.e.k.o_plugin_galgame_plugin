@@ -8,7 +8,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title data-i18n="ui.app.title">Помощник Galgame</title>
-  <link rel="stylesheet" href="./style.css?v=20261121-trace-health">
+  <link rel="stylesheet" href="./style.css?v=20261123-dark-grid">
 </head>
 <body>
   <div class="page-shell">
@@ -44,14 +44,17 @@
 
       <header class="hero">
         <div>
-          <h1 class="hero-title"><span class="neko-ears" aria-hidden="true">🐱</span> <span data-i18n="ui.app.title">Помощник Galgame</span></h1>
+          <h1 class="hero-title"><svg class="brand-avatar" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="26" r="17" fill="#818cf8"/><path d="M10 16 L14 4 L21 12 Z" fill="#818cf8"/><path d="M38 16 L34 4 L27 12 Z" fill="#818cf8"/><circle cx="18" cy="25" r="2.2" fill="#111217"/><circle cx="30" cy="25" r="2.2" fill="#111217"/><path d="M20 32 Q24 35 28 32" stroke="#111217" stroke-width="1.6" fill="none" stroke-linecap="round"/><circle class="brand-status-dot" id="brandStatusDot" cx="40" cy="40" r="5" data-state="unknown"/></svg> <span data-i18n="ui.app.title">Помощник Galgame</span></h1>
         </div>
         <div class="hero-right">
           <div class="hero-controls">
+            <select id="viewModeSelect" class="view-mode-select" title="Вид интерфейса">
+              <option value="simple" data-i18n="ui.view_mode.simple">Простой</option>
+              <option value="advanced" data-i18n="ui.view_mode.advanced">Расширенный</option>
+            </select>
             <div class="mode-switch" id="modeSwitch">
               <button class="mode-btn" data-mode="silent" data-i18n="ui.mode.silent">Тихий</button>
               <button class="mode-btn" data-mode="companion" data-i18n="ui.mode.companion">Сопровождение</button>
-              <button class="mode-btn" data-mode="choice_advisor" data-i18n="ui.mode.choice_advisor">Автопродвижение</button>
               <button class="mode-btn" data-mode="narrator" data-i18n="ui.mode.narrator">Рассказчик</button>
             </div>
             <div class="tts-pipeline-switch" id="ttsPipelineSwitch">
@@ -59,7 +62,7 @@
               <button class="pipeline-btn" data-pipeline="direct" data-i18n="ui.tts.pipeline.direct">Напрямую</button>
               <button class="pipeline-btn" data-pipeline="off" data-i18n="ui.tts.pipeline.off">Выкл</button>
             </div>
-            <div class="speed-switch" id="speedSwitch">
+            <div class="speed-switch advanced-only" id="speedSwitch">
               <button class="speed-btn" data-speed="slow" data-i18n="ui.speed.slow">Медленно</button>
               <button class="speed-btn active" data-speed="medium" data-i18n="ui.speed.medium">Средне</button>
               <button class="speed-btn" data-speed="fast" data-i18n="ui.speed.fast">Быстро</button>
@@ -77,13 +80,17 @@
             </select>
           </div>
           <div class="hero-actions">
+            <span class="trace-led-group" id="traceLedGroup" title="Состояние записи trace-лога">
+              <span id="traceLed" class="trace-led" data-state="unknown" aria-hidden="true"></span>
+              <span id="traceLedText">Логи: …</span>
+            </span>
             <div class="trace-toolbar" role="group" aria-label="Сквозной trace-лог">
               <label class="trace-toggle" title="Сквозной trace-лог: сеть, латенси, события UI, сбои захвата">
                 <input type="checkbox" id="traceToggle" />
                 <span class="trace-toggle-indicator" aria-hidden="true"></span>
                 <span class="trace-toggle-label" data-i18n="ui.trace.toggle">Трассировка</span>
               </label>
-              <a class="trace-log-link" id="traceOpenLog" href="/plugin/galgame_plugin/ui/galgame_trace.log" target="_blank" rel="noopener" data-i18n="ui.trace.open_log">📄 Открыть лог</a>
+              <button id="traceOpenLogBtn" type="button" data-i18n="ui.trace.open_in_editor">📂 Открыть лог</button>
               <button id="traceClearBtn" type="button" data-i18n="ui.trace.clear">🗑 Очистить</button>
             </div>
             <button id="refreshBtn" class="primary" data-i18n="ui.button.refresh_all">Обновить всё</button>
@@ -167,6 +174,36 @@
             </div>
             <div id="suggestPanel" class="result-panel" data-i18n="ui.empty.no_data">暂无数据</div>
           </section>
+
+          <section id="pipelineMonitor" class="pipeline-monitor" aria-label="Живой монитор пайплайна OCR → Агент → TTS">
+            <div class="pipeline-latency-chip" id="pipelineLatencyChip">
+              <span id="latencyOcr">OCR: <b>—</b></span>
+              <span id="latencyLlm">LLM: <b>—</b></span>
+              <span id="latencyTts">TTS: <b>—</b></span>
+            </div>
+            <ol class="pipeline-stepper" id="pipelineStepper">
+              <li id="stepOcr" data-i18n="ui.pipeline.step_ocr">1. OCR</li>
+              <li id="stepAgent" data-i18n="ui.pipeline.step_agent">2. Агент</li>
+              <li id="stepTts" data-i18n="ui.pipeline.step_tts">3. TTS</li>
+            </ol>
+            <div class="pipeline-cards">
+              <div class="pipeline-card">
+                <h4 data-i18n="ui.pipeline.card_ocr">Текст игры</h4>
+                <div id="pipelineOcrText" class="pipeline-card-text" data-i18n="ui.empty.no_data">暂无数据</div>
+                <div class="pipeline-card-foot"><span id="pipelineOcrTime" class="current-line-live-time"></span></div>
+              </div>
+              <div class="pipeline-card">
+                <h4 data-i18n="ui.pipeline.card_agent">Ответ Агента</h4>
+                <div id="pipelineAgentText" class="pipeline-card-text" data-i18n="ui.agent.no_interaction">暂无交互</div>
+                <div class="pipeline-card-foot"></div>
+              </div>
+              <div class="pipeline-card">
+                <h4 data-i18n="ui.pipeline.card_tts">Озвучка</h4>
+                <div id="pipelineTtsText" class="pipeline-card-text" data-i18n="ui.empty.no_data">暂无数据</div>
+                <div class="pipeline-card-foot"><span id="pipelineTtsBadge" class="pipeline-tts-badge" data-state="off">🔇 Выкл</span></div>
+              </div>
+            </div>
+          </section>
         </div>
       </section>
 
@@ -241,7 +278,7 @@
                 <button id="ocrCaptureToggleBtn" class="secondary" type="button">Включить захват и OCR</button>
               </div>
 
-              <details id="ocrExcludedWindowPanel" class="excluded-window-panel ocr-window-collapsible">
+              <details id="ocrExcludedWindowPanel" class="excluded-window-panel ocr-window-collapsible advanced-only">
                 <summary data-i18n="ui.ocr.window.excluded_summary">查看排除窗口与原因</summary>
                 <div id="ocrExcludedWindowList" class="stack-list scroll-region empty-state" data-i18n="ui.ocr.window.no_excluded">暂无排除窗口</div>
               </details>
@@ -396,7 +433,7 @@
                 <div id="availableGameIds" class="binding-chip-row empty-inline" data-i18n="ui.game.waiting_ids">等待刷新可用游戏 ID</div>
               </div>
 
-              <div class="settings-subpanel memory-target-panel">
+              <div class="settings-subpanel memory-target-panel advanced-only">
                 <div class="panel-title-row compact">
                   <div>
                     <h3 data-i18n="ui.memory.target_title">Memory Reader 目标进程</h3>
@@ -419,7 +456,7 @@
                 </div>
               </div>
 
-              <div class="settings-subpanel capture-profile-panel">
+              <div class="settings-subpanel capture-profile-panel advanced-only">
                 <div class="panel-title-row compact">
                   <div>
                     <h3 data-i18n="ui.capture_profile.title">OCR 截图校准</h3>
@@ -495,7 +532,7 @@
             </div>
           </div>
 
-          <div id="dependencyModule" class="settings-module settings-tab-panel" role="tabpanel" aria-labelledby="settingsTabDependencyBtn" aria-hidden="true" data-settings-tab-panel="dependency" hidden>
+          <div id="dependencyModule" class="settings-module settings-tab-panel advanced-only" role="tabpanel" aria-labelledby="settingsTabDependencyBtn" aria-hidden="true" data-settings-tab-panel="dependency" hidden>
             <div class="module-body">
               <div id="installCompactSummary" class="install-compact-summary" data-i18n="ui.install.summary">OCR 识别依赖与内存读取依赖分开管理</div>
               <div class="install-card-grid">
@@ -585,7 +622,7 @@
           </div>
         </section>
 
-        <section class="advanced-hub-stack">
+        <section class="advanced-hub-stack advanced-only">
           <details class="advanced-hub panel panel-full panel-scroll panel-scroll-wide dashboard-module plugin-status-hub">
             <summary class="plugin-status-hub-summary" aria-expanded="false" data-label-collapse="隐藏" data-label-expand="展开">
               <div class="plugin-status-hub-head">
@@ -681,9 +718,11 @@
       </div><!-- /.main-content -->
 
       <aside id="inspectorPanel" class="inspector-panel">
-        <div class="inspector-header">
+        <div class="inspector-header" id="inspectorHeader">
           <span class="inspector-icon">💡</span>
           <h3 id="inspectorTitle" data-i18n="ui.inspector.title">Справка элемента</h3>
+          <span id="inspectorPinBadge">📌</span>
+          <button id="inspectorUnpinBtn" class="ghost" type="button" data-i18n="ui.inspector.unpin">Открепить ✕</button>
         </div>
         <div id="inspectorContent" class="inspector-body">
           <p id="inspectorHint" class="inspector-hint" data-i18n="ui.inspector.hint">Наведите курсор на любой переключатель, кнопку или поле, чтобы увидеть подробное описание.</p>
@@ -697,6 +736,10 @@
               <span id="inspectorLabelOff" class="inspector-label red" data-i18n="ui.inspector.label_off">Что будет, если выключить / переключить:</span>
               <p id="inspectorOff"></p>
             </div>
+          </div>
+          <div id="inspectorHistory" class="inspector-history" hidden>
+            <span class="list-kicker" data-i18n="ui.inspector.history">Последние события</span>
+            <ul id="inspectorHistoryList"></ul>
           </div>
         </div>
       </aside>
@@ -734,6 +777,6 @@
   </div>
 
   <script src="./i18n.js?v=20260509-ui-i18n-storage-locale"></script>
-  <script src="./main.js?v=20261121-trace-health"></script>
+  <script src="./main.js?v=20261123-dark-grid"></script>
 </body>
 </html>

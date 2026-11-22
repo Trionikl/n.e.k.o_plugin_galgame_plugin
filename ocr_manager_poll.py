@@ -19,7 +19,6 @@ from .aihong_state import (
 from .models import (
     OCR_CAPTURE_PROFILE_STAGE_DEFAULT,
     OCR_TRIGGER_MODE_AFTER_ADVANCE,
-    OCR_TRIGGER_MODE_INTERVAL,
 )
 from .screen_classifier import (
     ScreenClassification,
@@ -679,9 +678,16 @@ class PollMixin:
             detail = "self_ui_guard_blocked"
         elif capture_error:
             self._reset_known_screen_stuck_tracking()
-            if status == "starting":
-                status = "active"
-            detail = "capture_failed"
+            if self._capture_paused_reason == "target_minimized":
+                # Guard (ТЗ 4.1): свёрнутое окно — тихая пауза, не сбой.
+                if status == "starting":
+                    status = "active"
+                status = "paused"
+                detail = "target_minimized"
+            else:
+                if status == "starting":
+                    status = "active"
+                detail = "capture_failed"
         elif pending_repeat_waiting:
             self._mark_observed_progress(now=now)
             self._last_heartbeat_at = now
@@ -720,9 +726,16 @@ class PollMixin:
             )
         elif capture_attempted:
             self._reset_known_screen_stuck_tracking()
-            if status == "starting":
-                status = "active"
-            detail = "capture_failed"
+            if self._capture_paused_reason == "target_minimized":
+                # Guard: свёрнутое окно — тихая пауза вместо capture_failed.
+                if status == "starting":
+                    status = "active"
+                status = "paused"
+                detail = "target_minimized"
+            else:
+                if status == "starting":
+                    status = "active"
+                detail = "capture_failed"
         elif self._writer.session_id and now - self._last_heartbeat_at >= float(
             self._config.ocr_reader_poll_interval_seconds
         ):
@@ -1373,22 +1386,26 @@ class PollMixin:
             self._logger.warning("ocr_reader capture/OCR timed out: {}", exc)
             capture_error = True
             self._record_capture_error(now=now, error=exc)
-            self._ocr_lang_detector.reset()
-            self._reset_aihong_menu_state()
-            if _should_discard_failed_session():
-                self._writer.discard_session()
-                self._ocr_lang_detector.reset(clear_switch_time=True)
-            result.warnings.append(f"ocr_reader capture timed out: {exc}")
+            if not self._capture_paused_reason:
+                self._ocr_lang_detector.reset()
+                self._reset_aihong_menu_state()
+                if _should_discard_failed_session():
+                    self._writer.discard_session()
+                    self._ocr_lang_detector.reset(clear_switch_time=True)
+                result.warnings.append(f"ocr_reader capture timed out: {exc}")
         except Exception as exc:
             self._logger.warning("ocr_reader capture/OCR failed: {}", exc)
             capture_error = True
             self._record_capture_error(now=now, error=exc)
-            self._ocr_lang_detector.reset()
-            self._reset_aihong_menu_state()
-            if _should_discard_failed_session():
-                self._writer.discard_session()
-                self._ocr_lang_detector.reset(clear_switch_time=True)
-            result.warnings.append(f"ocr_reader capture failed: {exc}")
+            if not self._capture_paused_reason:
+                # Guard: пауза из-за свёрнутого окна — не ошибка, ничего
+                # не сбрасываем и не спамим warnings.
+                self._ocr_lang_detector.reset()
+                self._reset_aihong_menu_state()
+                if _should_discard_failed_session():
+                    self._writer.discard_session()
+                    self._ocr_lang_detector.reset(clear_switch_time=True)
+                result.warnings.append(f"ocr_reader capture failed: {exc}")
 
         return self._finalize_tick_result(
             result=result,

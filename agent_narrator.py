@@ -51,6 +51,7 @@ async def _narrator_direct_tts_speak(conf: dict[str, Any], line: str) -> tuple[b
     конвейер: субтитры-пуш уходит в любом случае, а здесь — только деталь.
     """
     import httpx  # lazy: прямой пайплайн — опциональная функция
+
     from .trace_log import trace as _trace_log_write
 
     url = _narrator_tts_url(conf)
@@ -304,7 +305,6 @@ class GalgameNarratorMixin:
             )
 
         chunk = valid_lines[:max_lines]
-        combined = "\n".join(item[0] for item in chunk)
         combined_core = "\n".join(item[1] for item in chunk)
         speakers = list(dict.fromkeys(item[2] for item in chunk if item[2]))
 
@@ -323,6 +323,7 @@ class GalgameNarratorMixin:
                 "context_type": "galgame_narration",
                 "tts_pipeline": pipeline,
                 "narration_quiet": quiet,
+                "llm_ms": 0.0,
             }
             if not quiet:
                 speak_fn = getattr(self, "_narrator_direct_tts_speak", None)
@@ -344,6 +345,9 @@ class GalgameNarratorMixin:
                     ok, detail = False, f"{type(exc).__name__}: {exc}"
                 metadata["tts_status"] = "sent" if ok else "failed"
                 metadata["tts_detail"] = str(detail or "")[:200]
+                raw_tts_ms = (detail or {}).get("tts_ms") if isinstance(detail, dict) else None
+                if isinstance(raw_tts_ms, (int, float)) and not isinstance(raw_tts_ms, bool) and raw_tts_ms >= 0:
+                    metadata["tts_ms"] = round(float(raw_tts_ms), 1)
                 self._narrator_trace(
                     f"[direct_tts] {'OK' if ok else 'FAIL'} {detail}"
                 )
@@ -425,6 +429,13 @@ class GalgameNarratorMixin:
                 f"note: mode_silent ({mode}) — наррация в пуш/субтитры без TTS "
                 f"(ai_behavior=read)"
             )
+        # В блоке agent-пайплайна llm_started замерялся до narrate_line:
+        # конвертируем в metadata для Live-монитора UI (pipeline_latencies).
+        llm_ms = None
+        try:
+            llm_ms = round(float((asyncio.get_running_loop().time() - llm_started) * 1000.0), 1)
+        except Exception:
+            llm_ms = None
         event_text = f"[Игра] {speakers[0]}: {clean_narration}" if speakers else f"[Игра] {clean_narration}"
         await self._push_agent_message(
             shared,
@@ -437,6 +448,7 @@ class GalgameNarratorMixin:
                 "context_type": "galgame_narration",
                 "tts_pipeline": pipeline,
                 "narration_quiet": quiet,
+                "llm_ms": llm_ms,
             },
             ai_behavior="respond" if not quiet else "read",
         )

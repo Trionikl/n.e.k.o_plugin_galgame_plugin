@@ -2,14 +2,16 @@
 
 UI (тумблер в тулбаре ActionBar) вызывает эти entry через штатный
 ``callPlugin`` (POST /runs). Сам файл лога открывается в новой вкладке через
-UI-прокси ядра: ``GET /plugin/galgame_plugin/ui/galgame_trace.log``.
+UI-прокси ядра: ``GET /plugin/galgame_plugin/ui/galgame_trace.log``, а кнопка
+«Открыть лог в редакторе» — через entry ``galgame_log_open_file``
+(``os.startfile`` на Windows).
 """
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
-from ._common import Err, Ok, SdkError, plugin_entry, tr
 from ..trace_log import (
     clear_trace_log,
     is_trace_logging_enabled,
@@ -19,6 +21,7 @@ from ..trace_log import (
     trace,
     trace_log_status,
 )
+from ._common import Err, Ok, SdkError, plugin_entry, tr
 
 
 def _trace_health_summary(status: dict[str, Any]) -> str:
@@ -171,5 +174,36 @@ class _GalgameLogTraceMixin:
                     if content
                     else "Trace-лог пуст (включите трассировку, чтобы собрать события)"
                 ),
+            }
+        )
+
+    @plugin_entry(
+        id="galgame_log_open_file",
+        name=tr("entries.galgame_log_open_file.name", default="Открыть лог в редакторе"),
+        description=tr(
+            "entries.galgame_log_open_file.description",
+            default="Открывает активный файл trace-лога (galgame_trace.log) в системном текстовом редакторе ОС (Windows).",
+        ),
+        input_schema={"type": "object", "properties": {}},
+        llm_result_fields=["summary"],
+    )
+    async def galgame_log_open_file(self, **_):
+        status = trace_log_status(max_lines=0)
+        path = str(status.get("path") or "")
+        if not path:
+            return Err(SdkError("trace_log_not_initialized"))
+        if os.name != "nt":
+            return Err(SdkError("os_startfile_windows_only"))
+        try:
+            # Штатное открытие файла ассоциированным текстовым редактором
+            # ОС. Путь строго из trace_log_status — не пользовательский ввод.
+            os.startfile(path)  # noqa: S606
+        except OSError as exc:
+            return Err(SdkError(f"startfile_failed: {exc}"))
+        return Ok(
+            {
+                "opened": True,
+                "path": path,
+                "summary": f"Лог открыт в системном редакторе: {path}",
             }
         )

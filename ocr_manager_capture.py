@@ -71,7 +71,6 @@ from .ocr_runtime_types import (
 )
 from .trace_log import trace as _trace_log_write
 
-
 # Кэш-тики (frame_unchanged) не несут новой информации — логируем их
 # не чаще раза в 30 секунд, чтобы не заливать трейс при статичном кадре.
 _OCR_CYCLE_CACHE_TRACE_INTERVAL_SECONDS = 30.0
@@ -97,6 +96,7 @@ class CaptureMixin:
         self._ocr_capture_rejected_reason = ""
         self._capture_region_occluded = False
         self._capture_target_foreground = False
+        self._capture_paused_reason = ""
         self._runtime.last_capture_error = ""
         self._runtime.last_capture_image_hash = ""
         self._runtime.consecutive_same_capture_frames = 0
@@ -266,6 +266,24 @@ class CaptureMixin:
         if not self._last_capture_attempt_at:
             self._last_capture_attempt_at = utc_now_iso(now)
         err_str = str(error)
+        if "target_window_minimized_for_capture" in err_str:
+            # Guard (ТЗ 4.1): свёрнутое окно игры — не ошибка захвата, а
+            # штатная пауза. Не спамим ни в runtime-статус, ни в trace:
+            # одна строка при переходе окна в свёрнутое состояние.
+            if self._capture_paused_reason != "target_minimized":
+                self._capture_paused_reason = "target_minimized"
+                try:
+                    _trace_log_write(
+                        "CAPTURE",
+                        "Захваченное окно свернуто: поток захвата на паузе",
+                        {"reason": "target_minimized", "status": "paused"},
+                    )
+                except Exception:
+                    pass
+            return
+        if self._capture_paused_reason:
+            # Окно развернули обратно: сбрасываем паузу без trace-шума.
+            self._capture_paused_reason = ""
         if err_str != self._last_capture_error:
             self._last_capture_error = err_str
             try:
@@ -448,6 +466,7 @@ class CaptureMixin:
         base_selection = self._capture_profile_selection_for_target(
             target,
             stage=OCR_CAPTURE_PROFILE_STAGE_DIALOGUE,
+            apply_zero_click=False,
         )
         base_profile = base_selection.profile
         is_aihong_target = _matches_aihong_target(target)
@@ -991,6 +1010,7 @@ class CaptureMixin:
         target: DetectedGameWindow,
         *,
         stage: str = _AIHONG_DIALOGUE_STAGE,
+        apply_zero_click: bool = True,
     ) -> ResolvedOcrCaptureSelection:
         configured_profile = _lookup_capture_profile(
             self._capture_profiles,
@@ -1005,6 +1025,38 @@ class CaptureMixin:
             return ResolvedOcrCaptureSelection(
                 profile=builtin_profile,
                 match_source=OCR_CAPTURE_PROFILE_MATCH_SOURCE_BUILTIN_PRESET,
+            )
+
+        # Zero-Click калибровка (ТЗ 4.3): если ни сохранённый профиль, ни
+        # встроенный пресет не подошли, автоматически рассчитываем область
+        # диалога по геометрии окна: нижние ~27% высоты, центральные 90%
+        # ширины (отступы 5% с краёв). Пользовательские сохранённые профили
+        # (ветка configured_profile) не перезаписываются. Ручная
+        # автокалибровка (auto_recalibrate_dialogue_profile) обходит
+        # zero-click и сеется от конфиг-дефолта, как раньше.
+        if apply_zero_click and bool(
+            getattr(self._config, "ocr_reader_zero_click_calibration_enabled", False)
+        ):
+            return ResolvedOcrCaptureSelection(
+                profile=OcrCaptureProfile(
+                    left_inset_ratio=max(
+                        0.0,
+                        min(float(getattr(self._config, "ocr_reader_zero_click_inset_ratio", 0.05)), 0.45),
+                    ),
+                    right_inset_ratio=max(
+                        0.0,
+                        min(float(getattr(self._config, "ocr_reader_zero_click_inset_ratio", 0.05)), 0.45),
+                    ),
+                    top_ratio=max(
+                        0.0,
+                        min(float(getattr(self._config, "ocr_reader_zero_click_top_ratio", 0.73)), 0.98),
+                    ),
+                    bottom_inset_ratio=max(
+                        0.0,
+                        min(float(getattr(self._config, "ocr_reader_zero_click_bottom_inset_ratio", 0.02)), 0.45),
+                    ),
+                ),
+                match_source=OCR_CAPTURE_PROFILE_MATCH_SOURCE_CONFIG_DEFAULT,
             )
 
         return ResolvedOcrCaptureSelection(

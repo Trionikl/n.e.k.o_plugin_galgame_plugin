@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 import subprocess as subprocess
@@ -46,7 +47,6 @@ from .models import (
     MODE_COMPANION,
     MODE_NARRATOR,
     MODES,
-    TTS_OUTPUT_PIPELINES,
     OCR_CAPTURE_PROFILE_SAVE_SCOPE_PROCESS_FALLBACK,
     OCR_CAPTURE_PROFILE_SAVE_SCOPE_WINDOW_BUCKET,
     OCR_CAPTURE_PROFILE_STAGE_CONFIG,
@@ -100,6 +100,7 @@ from .models import (
     STORE_SESSION_ID,
     STORE_TRACE_LOGGING_ENABLED,
     STORE_TTS_OUTPUT_PIPELINE,
+    TTS_OUTPUT_PIPELINES,
     build_ocr_capture_profile_bucket_key,
     compute_ocr_window_aspect_ratio,
     json_copy,
@@ -242,13 +243,15 @@ from .session_lifecycle import (
 )
 from .state import GalgameSharedState as GalgameSharedState
 from .state import build_initial_state
+from .store import GalgameStore
+from .textractor_support import install_textractor as install_textractor
 from .trace_log import (
     initialize_trace_logger,
     is_trace_logging_enabled,
+)
+from .trace_log import (
     trace as _trace_log_write,
 )
-from .store import GalgameStore
-from .textractor_support import install_textractor as install_textractor
 from .ui_api import build_open_ui_payload as build_open_ui_payload
 
 _BACKGROUND_BRIDGE_POLL_MIN_STALE_SECONDS = 45.0
@@ -3213,8 +3216,35 @@ class GalgamePlugin(
                 payload["agent_diagnostic"] = f"agent_status_unavailable: {exc}"
                 payload["agent_diagnostic_required"] = True
         payload["trace_logging_enabled"] = is_trace_logging_enabled()
+        payload["pipeline_latencies"] = self._build_pipeline_latencies(payload)
         payload["primary_diagnosis"] = build_primary_diagnosis(payload)
         return to_msgpack_safe(payload)
+
+    def _build_pipeline_latencies(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Задержки сквозного пайплайна OCR → LLM → TTS для Live-монитора UI.
+
+        Только MessagePack-безопасные типы: числа округлены, отсутствие
+        измерения передаётся как None.
+        """
+        latencies: dict[str, Any] = {"ocr_ms": None, "llm_ms": None, "tts_ms": None}
+        runtime = payload.get("ocr_reader_runtime")
+        if isinstance(runtime, dict):
+            timing = runtime.get("last_capture_timing")
+            if isinstance(timing, dict):
+                raw = timing.get("ocr_duration_ms")
+                if isinstance(raw, (int, float)) and not isinstance(raw, bool) and raw >= 0:
+                    latencies["ocr_ms"] = round(float(raw), 1)
+        outbound = payload.get("agent_last_outbound_message")
+        if isinstance(outbound, dict):
+            metadata = outbound.get("metadata")
+            if isinstance(metadata, dict):
+                raw_llm = metadata.get("llm_ms")
+                if isinstance(raw_llm, (int, float)) and not isinstance(raw_llm, bool) and raw_llm >= 0:
+                    latencies["llm_ms"] = round(float(raw_llm), 1)
+                raw_tts = metadata.get("tts_ms")
+                if isinstance(raw_tts, (int, float)) and not isinstance(raw_tts, bool) and raw_tts >= 0:
+                    latencies["tts_ms"] = round(float(raw_tts), 1)
+        return latencies
 
     def _resolve_current_run_id(self, extra_args: dict[str, Any] | None = None) -> str:
         current = str(getattr(self.ctx, "run_id", "") or "").strip()

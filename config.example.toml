@@ -105,6 +105,10 @@ renpy = []
 enabled = true
 backend_selection = "rapidocr"
 capture_backend = "dxcam"
+# Фоновый рерут пиксельных бэкендов (dxcam/mss/pyautogui) в PrintWindow,
+# когда окно игры ушло из фокуса. false: потеря фокуса = тихая пауза
+# захвата (PrintWindow на DirectX-играх часто даёт чёрные кадры).
+capture_printwindow_background_fallback = false
 install_manifest_url = ""
 install_target_dir = ""
 install_timeout_seconds = 60
@@ -140,6 +144,13 @@ known_screen_timeout_seconds = 5.0
 # повторно используем результат прошлого OCR и не вызываем инференс.
 # Экономит CPU/GPU при чтении текста. Отключить: frame_cache_enabled = false.
 frame_cache_enabled = true
+# Zero-Click калибровка: авто-расчёт области диалога при смене окна
+# (нижние ~27% высоты, центральные 90% ширины). Пользовательские
+# сохранённые профили не перезаписываются.
+zero_click_calibration_enabled = true
+zero_click_top_ratio = 0.73
+zero_click_inset_ratio = 0.05
+zero_click_bottom_inset_ratio = 0.02
 
 [rapidocr]
 enabled = true

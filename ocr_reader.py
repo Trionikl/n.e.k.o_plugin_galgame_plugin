@@ -165,9 +165,6 @@ from .ocr_manager_text import DialoguePipeline, TextMixin
 from .ocr_rapidocr_backend import (
     RapidOcrBackend,
 )
-from .ocr_winocr_backend import (
-    WinOcrBackend,
-)
 from .ocr_runtime_types import (
     _FOREGROUND_ADVANCE_STABLE_GRACE_SECONDS,
     _KEYBOARD_ADVANCE_VK_CODES,
@@ -180,6 +177,9 @@ from .ocr_window_scanner import (
     _foreground_matches_target,
     _is_windows_platform,
     _platform_scan_windows,
+)
+from .ocr_winocr_backend import (
+    WinOcrBackend,
 )
 
 _AIHONG_MENU_STAGE = _reexport_AIHONG_MENU_STAGE
@@ -297,6 +297,9 @@ class OcrReaderManager(
         self._capture_backend = capture_backend or Win32CaptureBackend(
             logger=logger,
             selection=config.ocr_reader_capture_backend,
+            printwindow_background_fallback=bool(
+                getattr(config, "capture_printwindow_background_fallback", False)
+            ),
         )
         self._ocr_backend = ocr_backend
         self._custom_ocr_backend = ocr_backend is not None
@@ -341,6 +344,7 @@ class OcrReaderManager(
         self._ocr_capture_rejected_reason = ""
         self._capture_region_occluded = False
         self._capture_target_foreground = False
+        self._capture_paused_reason = ""
         self._last_capture_image_hash = ""
         # Кэш результата OCR: ключ — _capture_profile_key (кроп по профилю),
         # значение — (хэш кадра, text, backend_detail, boxes, ocr_confidence,
@@ -689,6 +693,9 @@ class OcrReaderManager(
                 self._capture_backend = Win32CaptureBackend(
                     logger=self._logger,
                     selection=config.ocr_reader_capture_backend,
+                    printwindow_background_fallback=bool(
+                        getattr(config, "capture_printwindow_background_fallback", False)
+                    ),
                 )
                 self._capture_backend_kind = str(
                     getattr(self._capture_backend, "selection", "custom")

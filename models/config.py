@@ -10,7 +10,6 @@ from .constants import (
     DEFAULT_OCR_CAPTURE_RIGHT_INSET_RATIO,
     DEFAULT_OCR_CAPTURE_TOP_RATIO,
     DEFAULT_VISION_CLASSIFIER_MODEL_DIR,
-    MODE_COMPANION,
     MODE_NARRATOR,
     OCR_TRIGGER_MODE_INTERVAL,
     READER_MODE_AUTO,
@@ -52,6 +51,13 @@ class GalgameBridgeConfig:
     # пробует кадр заново, дёшево, но шумнее); >0 — пауза с экспоненциальным
     # повтором: 1.0 → 2.0 → 4.0 → 8.0 → 10.0 (потолок).
     background_capture_pause_seconds: float = 1.0
+    # Разрешить молчаливый рерут пиксельных бэкендов (dxcam/mss/pyautogui)
+    # в PrintWindow, когда окно игры ушло из фокуса. False (по умолчанию):
+    # для выбранного dxcam потеря фокуса — тихая пауза захвата без подмены
+    # источника (PrintWindow на DirectX-рендере часто даёт чёрные кадры).
+    # True: прежнее поведение — PrintWindow читает фоновое окно через DC.
+    # Smart-режим и явный выбор printwindow не зависят от этого флага.
+    capture_printwindow_background_fallback: bool = False
 
 
 @dataclass(slots=True)
@@ -179,6 +185,14 @@ class GalgameOcrReaderConfig:
     ocr_reader_unobserved_advance_hold_duration_seconds: float = 0.0
     # Кэш последнего кадра OCR на случай, если захват вернул пусто.
     ocr_reader_frame_cache_enabled: bool = True
+    # Zero-Click калибровка: при смене/выборе окна или изменении его
+    # геометрии автоматически рассчитать профиль области диалога
+    # (нижние 25–28% высоты, центральные 90% ширины). Пользовательские
+    # сохранённые профили (match_source != config_default) не перезаписываются.
+    ocr_reader_zero_click_calibration_enabled: bool = True
+    ocr_reader_zero_click_top_ratio: float = 0.73
+    ocr_reader_zero_click_inset_ratio: float = 0.05
+    ocr_reader_zero_click_bottom_inset_ratio: float = 0.02
 
 
 @dataclass(slots=True)
@@ -301,6 +315,20 @@ class GalgameConfig:
         "ocr_reader_backend_selection_explicit": ("ocr_reader", "ocr_reader_backend_selection_explicit"),
         "ocr_reader_capture_backend": ("ocr_reader", "ocr_reader_capture_backend"),
         "ocr_reader_capture_backend_explicit": ("ocr_reader", "ocr_reader_capture_backend_explicit"),
+        "capture_printwindow_background_fallback": (
+            "bridge",
+            "capture_printwindow_background_fallback",
+        ),
+        "ocr_reader_zero_click_calibration_enabled": (
+            "ocr_reader",
+            "ocr_reader_zero_click_calibration_enabled",
+        ),
+        "ocr_reader_zero_click_top_ratio": ("ocr_reader", "ocr_reader_zero_click_top_ratio"),
+        "ocr_reader_zero_click_inset_ratio": ("ocr_reader", "ocr_reader_zero_click_inset_ratio"),
+        "ocr_reader_zero_click_bottom_inset_ratio": (
+            "ocr_reader",
+            "ocr_reader_zero_click_bottom_inset_ratio",
+        ),
         "ocr_reader_install_manifest_url": ("ocr_reader", "ocr_reader_install_manifest_url"),
         "ocr_reader_install_target_dir": ("ocr_reader", "ocr_reader_install_target_dir"),
         "ocr_reader_install_timeout_seconds": ("ocr_reader", "ocr_reader_install_timeout_seconds"),

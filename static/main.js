@@ -34,6 +34,36 @@ const PIPELINE_COLLAPSED_KEY = 'galgame_pipeline_collapsed';
 const OCR_WINDOW_COLLAPSED_KEY = 'galgame_ocr_window_collapsed';
 const PLUGIN_WINDOW_COLLAPSED_KEY = 'galgame_plugin_window_collapsed';
 const PLUGIN_SETTINGS_COLLAPSED_KEY = 'galgame_plugin_settings_collapsed';
+const VIEW_MODE_KEY = 'galgame_view_mode';
+
+// ---- Простой/расширенный режим интерфейса (ТЗ 2.1) ----
+function readViewMode() {
+  const raw = storageGet(VIEW_MODE_KEY);
+  return raw === 'advanced' ? 'advanced' : 'simple';
+}
+
+function applyViewMode(mode) {
+  const value = mode === 'advanced' ? 'advanced' : 'simple';
+  document.body.classList.toggle('mode-simple', value === 'simple');
+  const select = document.getElementById('viewModeSelect');
+  if (select) {
+    select.value = value;
+  }
+  storageSet(VIEW_MODE_KEY, value);
+}
+
+function initViewModeSwitch() {
+  applyViewMode(readViewMode());
+  document.getElementById('viewModeSelect')?.addEventListener('change', (event) => {
+    applyViewMode(String(event.target.value || 'simple'));
+    setFlash(
+      event.target.value === 'advanced'
+        ? uiT('ui.view_mode.switched_advanced', 'Расширенный режим: показаны ручные настройки.')
+        : uiT('ui.view_mode.switched_simple', 'Простой режим: ручные настройки скрыты.'),
+      'info',
+    );
+  });
+}
 
 function uiT(key, fallback) {
   return window.I18n && typeof window.I18n.t === 'function'
@@ -4270,12 +4300,11 @@ const INSPECTOR_DEFAULT = {
   titleKey: 'ui.inspector.title',
   titleFallback: 'Справка элемента',
   hintKey: 'ui.inspector.hint',
-  hintFallback: 'Наведите курсор на элемент, чтобы увидеть подробное описание.',
+  hintFallback: 'Наведите курсор на элемент, чтобы увидеть подробное описание. Кликните для фиксации 📌',
 };
 
 const INSPECTOR_DATA = [
   { selector: '#modeSwitch .mode-btn[data-mode="narrator"], #modeSelect option[value="narrator"]', title: 'Режим «Рассказчик»', desc: 'Озвучивает и пересказывает новые реплики в реальном времени.', on: 'Агент озвучивает новые реплики сцены через выбранный TTS-конвейер.', off: 'Переключите режим, чтобы изменить поведение.', onLabel: 'Активность в режиме:', offLabel: 'При переключении режима:' },
-  { selector: '#modeSwitch .mode-btn[data-mode="choice_advisor"], #modeSelect option[value="choice_advisor"]', title: 'Режим «Советник по выбору»', desc: 'Помогает анализировать варианты развития сюжета и принимать решения.', on: 'Агент подсказывает лучшие варианты выбора и оценивает последствия.', off: 'Советник по выбору отключается.', onLabel: 'Активность в режиме:', offLabel: 'При переключении режима:' },
   { selector: '#modeSwitch .mode-btn[data-mode="companion"], #modeSelect option[value="companion"]', title: 'Режим «Компаньон»', desc: 'Эмоционально сопровождает чтение новеллы и комментирует происходящее.', on: 'Агент дает контекстные комментарии и реплики-реакции на сюжет.', off: 'Компаньонские реплики перестают отправляться.', onLabel: 'Активность в режиме:', offLabel: 'При переключении режима:' },
   { selector: '#modeSwitch .mode-btn[data-mode="silent"], #modeSelect option[value="silent"]', title: 'Тихий режим', desc: 'Фоновый мониторинг без активных голосовых подсказок и уведомлений.', on: 'Агент работает в фоновом режиме: распознает текст через OCR, логирует реплики и отслеживает состояние сцены, но не озвучивает их и не выдает подсказок.', off: 'При переключении на другой режим возобновляются активные подсказки и озвучка.', onLabel: 'Поведение агента:', offLabel: 'При переключении режима:' },
   { selector: '#ttsPipelineSwitch .pipeline-btn[data-pipeline="agent"]', title: 'TTS: через агента', desc: 'Текст narration подготавливается агентом/LLM перед передачей в конвейер озвучки.', on: 'Реплики проходят через агентский путь (режим диктора).', off: 'Выберите «Напрямую» или «Выкл», чтобы изменить конвейер.' },
@@ -4290,6 +4319,33 @@ const INSPECTOR_DATA = [
 ];
 
 let inspectorPinned = false;
+let inspectorPinnedNode = null;
+
+function clearInspectorPinHighlight() {
+  if (inspectorPinnedNode) {
+    inspectorPinnedNode.classList.remove('inspector-pinned-target');
+    inspectorPinnedNode = null;
+  }
+}
+
+function setInspectorPinnedUi(pinned, entryTitle = '') {
+  const badge = document.getElementById('inspectorPinBadge');
+  const unpin = document.getElementById('inspectorUnpinBtn');
+  const header = document.getElementById('inspectorHeader');
+  if (badge) {
+    badge.textContent = pinned
+      ? uiTf('ui.inspector.pinned', '📌 Зафиксировано: {name}', { name: entryTitle })
+      : '📌';
+    badge.classList.toggle('visible', pinned);
+    badge.title = pinned ? entryTitle : '';
+  }
+  if (unpin) {
+    unpin.hidden = !pinned;
+  }
+  if (header) {
+    header.classList.toggle('pinned', pinned);
+  }
+}
 
 function findInspectorEntry(target) {
   if (!target || typeof target.closest !== 'function') return null;
@@ -4380,14 +4436,35 @@ function initInspectorPanel() {
     const entry = findInspectorEntry(e.target);
     if (entry) {
       inspectorPinned = true;
+      // Click-to-Lock (ТЗ 3.3.2): контрастная рамка фокуса на элементе.
+      clearInspectorPinHighlight();
+      try {
+        inspectorPinnedNode = document.querySelector(entry.selector);
+      } catch (_) {
+        inspectorPinnedNode = null;
+      }
+      if (inspectorPinnedNode) {
+        inspectorPinnedNode.classList.add('inspector-pinned-target');
+      }
+      setInspectorPinnedUi(true, entry.title || '');
       showInspectorEntry(entry);
       return;
     }
     if (!panel.contains(e.target)) {
       inspectorPinned = false;
+      clearInspectorPinHighlight();
+      setInspectorPinnedUi(false);
       showInspectorEntry(null);
     }
   }, true);
+  document.getElementById('inspectorUnpinBtn')?.addEventListener('click', (e) => {
+    // Сброс фиксации кнопкой в шапке инспектора (ТЗ 3.3.4).
+    e.stopPropagation();
+    inspectorPinned = false;
+    clearInspectorPinHighlight();
+    setInspectorPinnedUi(false);
+    showInspectorEntry(null);
+  });
   panel.addEventListener('mouseleave', () => {
     if (!inspectorPinned) showInspectorEntry(null);
   });
@@ -6527,6 +6604,107 @@ function selectOcrGameCapturePreset() {
   }
 }
 
+// ---- Live-монитор пайплайна OCR → Агент → TTS (ТЗ 3.4) ----
+function renderPipelineMonitor() {
+  const status = latestStatus || {};
+  const runtime = status.ocr_reader_runtime || {};
+  const latencies = (status.pipeline_latencies && typeof status.pipeline_latencies === 'object')
+    ? status.pipeline_latencies
+    : {};
+
+  // --- Задержки (Latency Chip) ---
+  const ocrMs = latencies.ocr_ms ?? (runtime.last_capture_timing?.ocr_duration_ms ?? null);
+  const llmMs = latencies.llm_ms ?? null;
+  const ttsMs = latencies.tts_ms ?? null;
+  const ocrNode = document.getElementById('latencyOcr');
+  const llmNode = document.getElementById('latencyLlm');
+  const ttsNode = document.getElementById('latencyTts');
+  if (ocrNode) ocrNode.innerHTML = `OCR: <b>${ocrMs === null || ocrMs === undefined ? '—' : `${Math.round(Number(ocrMs))} ms`}</b>`;
+  if (llmNode) llmNode.innerHTML = `LLM: <b>${llmMs === null || llmMs === undefined ? '—' : `${(Number(llmMs) / 1000).toFixed(1)} s`}</b>`;
+  if (ttsNode) ttsNode.innerHTML = `TTS: <b>${ttsMs === null || ttsMs === undefined ? '—' : `${Math.round(Number(ttsMs))} ms`}</b>`;
+
+  // --- Карточка 1: Текст игры (OCR) ---
+  const ocrText = document.getElementById('pipelineOcrText');
+  const ocrTime = document.getElementById('pipelineOcrTime');
+  const lastLine = status.last_stable_line || status.last_observed_line || {};
+  const ocrValue = String(lastLine.text || runtime.last_raw_ocr_text || '').trim();
+  renderPreservingScroll(ocrText, () => {
+    ocrText.textContent = ocrValue || uiT('ui.empty.no_data', '暂无数据');
+  });
+  if (ocrTime) {
+    const stamp = String(lastLine.ts || runtime.last_capture_completed_at || '');
+    ocrTime.textContent = stamp ? stamp.slice(11, 19) : '';
+  }
+
+  // --- Карточка 2: Ответ Агента ---
+  const agentText = document.getElementById('pipelineAgentText');
+  const outbound = status.agent_last_outbound_message || {};
+  const agentValue = String(outbound.content || latestAgentReply || '').trim();
+  renderPreservingScroll(agentText, () => {
+    agentText.textContent = agentValue || uiT('ui.agent.no_interaction', '暂无交互');
+  });
+
+  // --- Карточка 3: TTS-статус ---
+  const ttsText = document.getElementById('pipelineTtsText');
+  const ttsBadge = document.getElementById('pipelineTtsBadge');
+  const meta = (outbound.metadata && typeof outbound.metadata === 'object') ? outbound.metadata : {};
+  const ttsPipeline = String(meta.tts_pipeline || status.tts_output_pipeline || 'agent').toLowerCase();
+  const ttsStatus = String(meta.tts_status || '').toLowerCase();
+  renderPreservingScroll(ttsText, () => {
+    ttsText.textContent = agentValue || uiT('ui.empty.no_data', '暂无数据');
+  });
+  if (ttsBadge) {
+    if (ttsPipeline === 'off') {
+      ttsBadge.dataset.state = 'off';
+      ttsBadge.textContent = uiT('ui.pipeline.tts_off', '🔇 Выкл');
+    } else if (ttsStatus === 'sent') {
+      ttsBadge.dataset.state = 'sent';
+      ttsBadge.textContent = uiT('ui.pipeline.tts_sent', '🔊 Озвучено');
+    } else if (ttsStatus === 'failed') {
+      ttsBadge.dataset.state = 'failed';
+      ttsBadge.textContent = uiT('ui.pipeline.tts_failed', '⚠️ Ошибка звука');
+    } else {
+      ttsBadge.dataset.state = 'idle';
+      ttsBadge.textContent = ttsPipeline === 'direct'
+        ? uiT('ui.pipeline.tts_direct', '🔉 Напрямую')
+        : uiT('ui.pipeline.tts_agent', '💬 Через Агента');
+    }
+  }
+
+  // --- Stepper: OCR → Агент → TTS ---
+  const stepOcr = document.getElementById('stepOcr');
+  const stepAgent = document.getElementById('stepAgent');
+  const stepTts = document.getElementById('stepTts');
+  const ocrFresh = Boolean(ocrValue);
+  if (stepOcr) {
+    stepOcr.classList.toggle('done', ocrFresh);
+    stepOcr.classList.toggle('active', !ocrFresh && runtime.status === 'active');
+    stepOcr.textContent = ocrFresh
+      ? uiT('ui.pipeline.step_ocr_done', '1. OCR ✓')
+      : uiT('ui.pipeline.step_ocr', '1. OCR');
+  }
+  const agentAnswered = Boolean(agentValue);
+  if (stepAgent) {
+    stepAgent.classList.toggle('done', agentAnswered);
+    stepAgent.classList.toggle('active', !agentAnswered && ocrFresh);
+    stepAgent.textContent = agentAnswered
+      ? uiT('ui.pipeline.step_agent_done', '2. Агент ✓')
+      : uiT('ui.pipeline.step_agent', '2. Агент');
+  }
+  if (stepTts) {
+    const spoken = ttsPipeline !== 'off' && ttsStatus === 'sent';
+    const failed = ttsPipeline !== 'off' && ttsStatus === 'failed';
+    stepTts.classList.toggle('done', spoken);
+    stepTts.classList.toggle('error', failed);
+    stepTts.classList.toggle('active', !spoken && !failed && agentAnswered && ttsPipeline !== 'off');
+    stepTts.textContent = spoken
+      ? uiT('ui.pipeline.step_tts_done', '3. TTS 🔊')
+      : failed
+        ? uiT('ui.pipeline.step_tts_failed', '3. TTS ⚠️')
+        : uiT('ui.pipeline.step_tts', '3. TTS');
+  }
+}
+
 function renderHistory(history) {
   const mergedLines = mergedHistoryLines(history);
   const runtime = latestStatus?.ocr_reader_runtime || {};
@@ -6589,6 +6767,7 @@ function renderAgentStatus(payload) {
   renderPreservingScroll(replyNode, () => {
     replyNode.textContent = latestAgentReply;
   });
+  renderPipelineMonitor();
   const memoryCounts = payload.memory_counts || {};
   const summaryDebug = payload.debug?.summary || {};
   const summaryTaskDebug = summaryDebug.task || {};
@@ -8145,6 +8324,7 @@ function navigateToInstallPanel(kind, { scrollToSection = true } = {}) {
 
 async function initialize() {
   initializePanelFullscreenControls();
+  initViewModeSwitch();
   initCurrentLineUiPrefs();
   initPipelineZoom();
   initPipelineCollapse();
@@ -8352,6 +8532,20 @@ function renderTraceHealth({ state, text, meta, lines }) {
   if (metaNode) {
     metaNode.textContent = meta || '';
   }
+  // Компактный светодиод в шапке (ТЗ 3.1.1): зелёный — логи активно
+  // пишутся, красный — выключены/простой/ошибка.
+  const led = document.getElementById('traceLed');
+  const ledText = document.getElementById('traceLedText');
+  if (led) {
+    led.dataset.state = state;
+  }
+  if (ledText) {
+    ledText.textContent = state === 'writing'
+      ? uiT('ui.trace.led_active', 'Логи: Активны')
+      : state === 'disabled'
+        ? uiT('ui.trace.led_off', 'Логи: Отключены')
+        : uiT('ui.trace.led_idle', 'Логи: Простой');
+  }
   if (list) {
     list.textContent = '';
     (lines || []).forEach((line) => {
@@ -8465,6 +8659,19 @@ async function refreshTraceHealth({ probe = false } = {}) {
     traceHealthBusy = false;
   }
 }
+
+// ---- Кнопка «Открыть лог в редакторе» (ТЗ 3.1, os.startfile) ----
+document.getElementById('traceOpenLogBtn')?.addEventListener('click', async () => {
+  try {
+    const data = await callPlugin('galgame_log_open_file', {}, { timeoutMs: PLUGIN_RUN_LIGHT_TIMEOUT_MS });
+    setFlash(String((data && data.summary) || 'Лог открыт в системном редакторе'), 'success');
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    setFlash(`Не удалось открыть лог в редакторе: ${message}`, 'error');
+    // Фолбэк: открыть лог во вкладке браузера через UI-прокси ядра.
+    window.open('/plugin/galgame_plugin/ui/galgame_trace.log', '_blank', 'noopener');
+  }
+});
 
 function ensureTraceHealthPolling() {
   if (traceHealthTimer !== null) {

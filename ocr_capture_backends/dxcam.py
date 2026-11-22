@@ -62,6 +62,12 @@ class DxcamCaptureBackend:
         self._last_create_error = ""
         self._consecutive_failures = 0
         self._last_failure_time = 0.0
+        # Был ли целевой кадр пропущен из-за сворачивания окна. При
+        # разворачивании окна флаг форсирует пересоздание инстанса DXcam
+        # (dx.release → dx.create при следующем grab): после минимизации
+        # DirectX-сцена часто возвращает устаревшие/чёрные кадры без
+        # переинициализации.
+        self._was_minimized = False
 
     def is_available(self) -> bool:
         try:
@@ -123,6 +129,30 @@ class DxcamCaptureBackend:
     def capture_frame(self, target: DetectedGameWindow, profile: OcrCaptureProfile) -> Any:
         from PIL import Image
 
+        # Auto-Heal (ТЗ 4.2): свёрнутое окно — мягкая пауза потока захвата.
+        # Проверяем IsIconic ДО штатной проверки видимости, чтобы свернутое
+        # окно не спамило `target_window_minimized_for_capture` каждый тик:
+        # камера освобождается (dx.release), а разворачивание окна форсирует
+        # ленивое пересоздание инстанса (dx.create) без ручных нажатий.
+        try:
+            import win32gui
+
+            minimized = bool(win32gui.IsIconic(int(getattr(target, "hwnd", 0) or 0)))
+        except Exception:
+            minimized = False
+        if minimized:
+            self._was_minimized = True
+            with self._camera_lock:
+                self._reset_camera()
+            raise RuntimeError(f"{self.kind}: target_window_minimized_for_capture")
+        if self._was_minimized:
+            # Окно развернули: сбрасываем счётчики сбоев и пересоздаём
+            # инстанс DXcam, чтобы не читать устаревшую DirectX-поверхность.
+            self._was_minimized = False
+            with self._camera_lock:
+                self._reset_camera()
+                self._consecutive_failures = 0
+                self._last_failure_time = 0.0
         _require_visible_capture_target(target, backend_kind=self.kind)
         rect = _target_screen_capture_rect(target)
         frame = None

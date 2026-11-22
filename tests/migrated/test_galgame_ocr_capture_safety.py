@@ -278,7 +278,8 @@ def test_pixel_backends_discard_untrusted_capture_before_or_after_api(
 
 @pytest.mark.parametrize("marker", [_PRE_CAPTURE_MARKER, _POST_CAPTURE_MARKER])
 def test_foreground_capture_error_falls_back_to_printwindow(marker: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Потеря foreground у pixel-бэкенда (несмарт-режим) теперь рерутит в
+    """Флаг capture_printwindow_background_fallback=True сохраняет прежнее
+    поведение: потеря foreground у pixel-бэкенда (несмарт-режим) рерутит в
     PrintWindow, а не роняет capture_failed: OCR обязан читать окно в фоне."""
 
     class _RejectedBackend:
@@ -319,7 +320,10 @@ def test_foreground_capture_error_falls_back_to_printwindow(marker: str, monkeyp
     monkeypatch.setattr(sys, "platform", "win32")
     fallback = _FallbackBackend()
     printwindow = _PrintWindowBackend()
-    backend = Win32CaptureBackend(selection="dxcam")
+    backend = Win32CaptureBackend(
+        selection="dxcam",
+        printwindow_background_fallback=True,
+    )
     backend._backends = [_RejectedBackend(), fallback]
     backend._printwindow_backend = printwindow
 
@@ -377,6 +381,102 @@ def test_non_smart_occluded_capture_error_does_not_fallback_to_printwindow(
         backend.capture_frame(_target(foreground=True), OcrCaptureProfile())
 
     assert printwindow.calls == 0
+
+
+@pytest.mark.parametrize("marker", [_PRE_CAPTURE_MARKER, _POST_CAPTURE_MARKER])
+@pytest.mark.parametrize("selection", ["auto", "dxcam", "mss", "pyautogui"])
+def test_pixel_capture_focus_loss_does_not_fallback_to_printwindow_by_default(
+    monkeypatch: pytest.MonkeyPatch, marker: str, selection: str
+) -> None:
+    """Guard (ТЗ 4.2): при потере фокуса пиксельный бэкенд НЕ молча рерутится
+    в PrintWindow (чёрные кадры на DirectX). Ошибка поднимается дальше —
+    менеджер переводит поток в тихую паузу."""
+    class _PixelBackend:
+        kind = selection
+
+        def is_available(self) -> bool:
+            return True
+
+        def capture_frame(self, _target, _profile):
+            raise RuntimeError(f"{selection}: {marker}")
+
+    class _PrintWindowBackend:
+        kind = "printwindow"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def is_available(self) -> bool:
+            return True
+
+        def capture_frame(self, _target, _profile):
+            self.calls += 1
+            return "printwindow-frame"
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    pixel = _PixelBackend()
+    printwindow = _PrintWindowBackend()
+    backend = Win32CaptureBackend(
+        selection=selection,
+        printwindow_background_fallback=False,
+        occlusion_checker=lambda _target, _profile: False,
+    )
+    backend._backends = [pixel]
+    backend._printwindow_backend = printwindow
+
+    with pytest.raises(
+        RuntimeError,
+        match="target_not_foreground_for_screen_capture|foreground_changed_during_screen_capture",
+    ):
+        backend.capture_frame(_target(foreground=True), OcrCaptureProfile())
+
+    assert printwindow.calls == 0
+
+
+@pytest.mark.parametrize("marker", [_PRE_CAPTURE_MARKER])
+def test_pixel_capture_focus_loss_falls_back_to_printwindow_when_enabled(
+    monkeypatch: pytest.MonkeyPatch, marker: str
+) -> None:
+    """Флаг capture_printwindow_background_fallback=True возвращает прежнее
+    поведение: рерут в PrintWindow, чтобы OCR продолжал читать фоновое окно."""
+    class _PixelBackend:
+        kind = "dxcam"
+
+        def is_available(self) -> bool:
+            return True
+
+        def capture_frame(self, _target, _profile):
+            raise RuntimeError(f"dxcam: {marker}")
+
+    class _PrintWindowBackend:
+        kind = "printwindow"
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def is_available(self) -> bool:
+            return True
+
+        def capture_frame(self, _target, _profile):
+            self.calls += 1
+            return "printwindow-frame"
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    pixel = _PixelBackend()
+    printwindow = _PrintWindowBackend()
+    backend = Win32CaptureBackend(
+        selection="dxcam",
+        printwindow_background_fallback=True,
+        occlusion_checker=lambda _target, _profile: False,
+    )
+    backend._backends = [pixel]
+    backend._printwindow_backend = printwindow
+
+    frame = backend.capture_frame(_target(foreground=True), OcrCaptureProfile())
+
+    assert frame == "printwindow-frame"
+    assert printwindow.calls == 1
+    assert backend.last_backend_kind == "printwindow"
 
 
 @pytest.mark.parametrize("marker", [_PRE_CAPTURE_MARKER, _POST_CAPTURE_MARKER])
