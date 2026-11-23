@@ -7,6 +7,7 @@ from ._common import (
     Ok,
     SdkError,
     _log_plugin_noncritical,
+    _trace_log_write,
     plugin_entry,
     tr,
 )
@@ -126,6 +127,21 @@ class _GalgameSetOcrBackendMixin:
                     )
 
         self._start_background_bridge_poll()
+        try:
+            _trace_log_write(
+                "UI",
+                f"Действие UI: galgame_set_ocr_backend "
+                f"(backend {old_backend or '—'} -> {self._cfg.ocr_reader_backend_selection}, "
+                f"capture {old_capture or '—'} -> {self._cfg.ocr_reader_capture_backend})",
+                {
+                    "old_backend": old_backend,
+                    "backend": self._cfg.ocr_reader_backend_selection,
+                    "old_capture": old_capture,
+                    "capture": self._cfg.ocr_reader_capture_backend,
+                },
+            )
+        except Exception:
+            pass
         payload = {
             "backend_selection": self._cfg.ocr_reader_backend_selection,
             "capture_backend": self._cfg.ocr_reader_capture_backend,

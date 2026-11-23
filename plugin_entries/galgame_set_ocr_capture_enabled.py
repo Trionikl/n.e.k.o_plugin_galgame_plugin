@@ -4,6 +4,7 @@ from ._common import (
     Err,
     Ok,
     SdkError,
+    _trace_log_write,
     asyncio,
     plugin_entry,
     tr,
@@ -34,6 +35,7 @@ class _GalgameSetOcrCaptureEnabledMixin:
 
         enabled = bool(capture_enabled)
         with self._state_lock:
+            old_enabled = bool(self._state.capture_enabled)
             self._state.capture_enabled = enabled
             current_target = dict(self._state.ocr_window_target or {})
 
@@ -51,6 +53,14 @@ class _GalgameSetOcrCaptureEnabledMixin:
             await self._cancel_ocr_fast_loop()
             summary = "OCR capture and fast loop disabled"
 
+        try:
+            _trace_log_write(
+                "UI",
+                f"Действие UI: galgame_set_ocr_capture_enabled ({old_enabled} -> {enabled})",
+                {"old_capture_enabled": old_enabled, "capture_enabled": enabled},
+            )
+        except Exception:
+            pass
         return Ok({
             "capture_enabled": enabled,
             "summary": summary,

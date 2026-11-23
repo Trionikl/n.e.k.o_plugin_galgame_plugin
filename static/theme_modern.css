@@ -131,15 +131,58 @@
   background: #6e7681;
   flex-shrink: 0;
 }
-.m-led[data-state="on"] {
+/* renderTraceHealth (main.js) выставляет data-state из набора
+   writing / stalled / disabled / error / unknown — стилизуем каждый. */
+.m-led[data-state="on"],
+.m-led[data-state="writing"] {
   background: var(--status-success);
   box-shadow: 0 0 6px rgba(35, 134, 54, 0.7);
 }
-.m-led[data-state="off"] {
-  background: var(--status-error);
-}
+.m-led[data-state="off"],
+.m-led[data-state="disabled"],
 .m-led[data-state="error"] {
   background: var(--status-error);
+  box-shadow: 0 0 6px rgba(218, 54, 51, 0.5);
+}
+.m-led[data-state="stalled"] {
+  background: var(--status-warning);
+  box-shadow: 0 0 6px rgba(210, 153, 34, 0.6);
+}
+.m-led[data-state="unknown"] {
+  background: #6e7681;
+}
+
+/* Тумблер trace-лога в новой шапке (ТЗ 4.1): компактный switch + подпись. */
+.m-trace-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-card);
+  color: var(--text-header);
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+.m-trace-toggle:hover {
+  border-color: var(--accent);
+}
+.m-trace-toggle input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.m-trace-toggle input[type="checkbox"]:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.m-trace-toggle-label {
+  font-weight: 500;
 }
 
 .m-btn {

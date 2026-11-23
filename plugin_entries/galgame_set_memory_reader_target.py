@@ -4,6 +4,7 @@ from ._common import (
     Err,
     Ok,
     SdkError,
+    _trace_log_write,
     asyncio,
     json_copy,
     plugin_entry,
@@ -78,10 +79,25 @@ class _GalgameSetMemoryReaderTargetMixin:
 
         self._memory_reader_manager.update_process_target(target_payload)
         with self._state_lock:
+            old_memory_target = json_copy(self._state.memory_reader_target or {})
             self._state.memory_reader_target = json_copy(target_payload)
             self._state_dirty = True
             self._cached_snapshot = None
         background_poll_started = self._start_background_bridge_poll()
+        try:
+            _trace_log_write(
+                "UI",
+                f"Действие UI: galgame_set_memory_reader_target ({summary})",
+                {
+                    "old_process_name": str(
+                        (old_memory_target or {}).get("process_name") or ""
+                    ),
+                    "process_name": str(target_payload.get("process_name") or ""),
+                    "cleared": bool(clear),
+                },
+            )
+        except Exception:
+            pass
         return Ok(
             {
                 "process_target": json_copy(target_payload),

@@ -2997,6 +2997,15 @@ function syncSettingsChecked(id, checked) {
   if (node) {
     node.checked = Boolean(checked);
   }
+  // Тумблер trace-лога живёт в двух шапках (классическая #traceToggle и
+  // новая #mTraceToggle). Синхронизируем оба чекбокса из одной точки, чтобы
+  // состояния не расходились между темами.
+  if (id === 'traceToggle') {
+    const mirror = document.getElementById('mTraceToggle');
+    if (mirror) {
+      mirror.checked = Boolean(checked);
+    }
+  }
 }
 
 function renderAgentUserNotice(status = {}) {
@@ -8632,11 +8641,19 @@ document.getElementById('refreshBtn').addEventListener('click', async () => {
 function setTraceBusy(busy) {
   const toggle = document.getElementById('traceToggle');
   const clearBtn = document.getElementById('traceClearBtn');
+  const mToggle = document.getElementById('mTraceToggle');
+  const mClearBtn = document.getElementById('mTraceClearBtn');
   if (toggle) {
     toggle.disabled = busy;
   }
   if (clearBtn) {
     clearBtn.disabled = busy;
+  }
+  if (mToggle) {
+    mToggle.disabled = busy;
+  }
+  if (mClearBtn) {
+    mClearBtn.disabled = busy;
   }
 }
 
@@ -8659,7 +8676,11 @@ async function toggleTraceLogging(nextValue, { source } = {}) {
   }
 }
 
-document.getElementById('traceToggle')?.addEventListener('change', (event) => {
+// Общий обработчик тумблера trace-лога для классической и новой (70/30) шапок:
+// источник клика передается через source, чтобы при отказе вернул именно тот
+// чекбокс, который тронул пользователь (обратная синхронизация в
+// syncSettingsChecked покрывает оба контрола).
+function onTraceToggleChange(event) {
   const nextValue = Boolean(event.target.checked);
   if (!nextValue) {
     const confirmed = window.confirm(uiT(
@@ -8672,7 +8693,9 @@ document.getElementById('traceToggle')?.addEventListener('change', (event) => {
     }
   }
   toggleTraceLogging(nextValue, { source: 'toggle' });
-});
+}
+document.getElementById('traceToggle')?.addEventListener('change', onTraceToggleChange);
+document.getElementById('mTraceToggle')?.addEventListener('change', onTraceToggleChange);
 
 // Общий обработчик «Очистить лог» для классической и новой (70/30) шапок.
 async function clearTraceLog() {

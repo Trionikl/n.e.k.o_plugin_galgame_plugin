@@ -7,6 +7,7 @@ from ._common import (
     SdkError,
     _log_plugin_noncritical,
     _normalize_ocr_trigger_mode,
+    _trace_log_write,
     plugin_entry,
     tr,
 )
@@ -167,4 +168,22 @@ class _GalgameSetOcrTimingMixin:
                 f"Fast Loop={'开启' if self._cfg.ocr_reader_fast_loop_enabled else '关闭'}"
             ),
         }
+        try:
+            _trace_log_write(
+                "UI",
+                "Действие UI: galgame_set_ocr_timing "
+                f"(interval {old_interval:g}s -> {self._cfg.ocr_reader_poll_interval_seconds:g}s, "
+                f"trigger {old_trigger_mode or '—'} -> {self._cfg.ocr_reader_trigger_mode}, "
+                f"fast_loop {old_fast_loop} -> {self._cfg.ocr_reader_fast_loop_enabled})",
+                {
+                    "old_interval": old_interval,
+                    "poll_interval_seconds": self._cfg.ocr_reader_poll_interval_seconds,
+                    "old_trigger_mode": old_trigger_mode,
+                    "trigger_mode": self._cfg.ocr_reader_trigger_mode,
+                    "old_fast_loop_enabled": old_fast_loop,
+                    "fast_loop_enabled": self._cfg.ocr_reader_fast_loop_enabled,
+                },
+            )
+        except Exception:
+            pass
         return Ok(payload)

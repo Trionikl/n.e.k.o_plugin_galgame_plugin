@@ -5,6 +5,7 @@ from ._common import (
     Ok,
     SdkError,
     _log_plugin_noncritical,
+    _trace_log_write,
     plugin_entry,
     tr,
 )
@@ -93,4 +94,19 @@ class _GalgameSetLlmVisionMixin:
                 f"max_image_px={self._cfg.llm_vision_max_image_px}"
             ),
         }
+        try:
+            _trace_log_write(
+                "UI",
+                "Действие UI: galgame_set_llm_vision "
+                f"(enabled {old_enabled} -> {self._cfg.llm_vision_enabled}, "
+                f"max_image_px {old_max_px} -> {self._cfg.llm_vision_max_image_px})",
+                {
+                    "old_vision_enabled": old_enabled,
+                    "vision_enabled": self._cfg.llm_vision_enabled,
+                    "old_vision_max_image_px": old_max_px,
+                    "vision_max_image_px": self._cfg.llm_vision_max_image_px,
+                },
+            )
+        except Exception:
+            pass
         return Ok(payload)

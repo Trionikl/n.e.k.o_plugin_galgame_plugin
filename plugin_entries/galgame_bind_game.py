@@ -4,6 +4,7 @@ from ._common import (
     Err,
     Ok,
     SdkError,
+    _trace_log_write,
     plugin_entry,
     tr,
 )
@@ -44,6 +45,7 @@ class _GalgameBindGameMixin:
             return Err(SdkError(f"persist binding failed: {exc}"))
 
         with self._state_lock:
+            old_bound_game_id = self._state.bound_game_id
             self._state.bound_game_id = normalized
             self._state_dirty = True
             self._cached_snapshot = None
@@ -56,4 +58,16 @@ class _GalgameBindGameMixin:
                 "active_session_id": self._state.active_session_id,
                 "summary": f"bound_game_id={self._state.bound_game_id or '(auto)'} active_session_id={self._state.active_session_id}",
             }
+        try:
+            _trace_log_write(
+                "UI",
+                "Действие UI: galgame_bind_game "
+                f"({old_bound_game_id or '(auto)'} -> {normalized or '(auto)'})",
+                {
+                    "old_bound_game_id": old_bound_game_id,
+                    "bound_game_id": payload["bound_game_id"],
+                },
+            )
+        except Exception:
+            pass
         return Ok(payload)

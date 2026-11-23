@@ -6,6 +6,7 @@ from ._common import (
     Ok,
     SdkError,
     _log_plugin_noncritical,
+    _trace_log_write,
     asyncio,
     json_copy,
     plugin_entry,
@@ -113,6 +114,19 @@ class _GalgameSetOcrWindowTargetMixin:
                 self._state_dirty = previous_state_dirty
                 self._cached_snapshot = previous_cached_snapshot
             return Err(SdkError(f"apply OCR window target runtime update failed: {exc}"))
+        try:
+            _trace_log_write(
+                "UI",
+                f"Действие UI: galgame_set_ocr_window_target "
+                f"({summary})",
+                {
+                    "cleared": bool(clear),
+                    "window_key": str(target_payload.get("window_key") or ""),
+                    "process_name": str(target_payload.get("process_name") or ""),
+                },
+            )
+        except Exception:
+            pass
         return Ok(
             {
                 "window_target": json_copy(target_payload),
