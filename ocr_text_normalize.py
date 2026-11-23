@@ -322,8 +322,10 @@ _NON_ENGLISH_GAME_OVERLAY_SUBSTRINGS = tuple(
     token for token in _GAME_OVERLAY_TEXT_GUARD_SUBSTRINGS if not token.isascii()
 )
 _DIALOGUE_LINE_MARKERS = (":", "：", "「", "」")
-_OCR_DIALOGUE_STRONG_PUNCTUATION_RE = re.compile(r"[。！？!?…]|——|「|」|『|』|“|”")
-_OCR_DIALOGUE_WEAK_PUNCTUATION_RE = re.compile(r"[，,、：:]")
+_OCR_DIALOGUE_STRONG_PUNCTUATION_RE = re.compile(r"[。！？!?…«»]|\.\.\.|——|「|」|『|』|“|”")
+_OCR_DIALOGUE_WEAK_PUNCTUATION_RE = re.compile(r"[，,、：:;]")
+_OCR_CYRILLIC_CHAR_RE = re.compile(r"[\u0400-\u04FF]")
+_OCR_DIALOGUE_CYRILLIC_SENTENCE_ENDINGS = ".!?…"
 _OCR_TRAILING_GARBAGE_AFTER_SENTENCE_RE = re.compile(r"([。！？!?…」』”\]］])\s*[号口日曰益了交0-9]{1,2}\s*$")
 _OCR_TRAILING_ORPHAN_AFTER_SENTENCE_RE = re.compile(
     r"([。！？!?…」』”\]］])\s*[义人入丁七十廿卜丿丨丶]\s*$"
@@ -452,7 +454,24 @@ def _looks_like_ocr_dialogue_normalized_text(normalized: str) -> bool:
         return True
     if _OCR_DIALOGUE_WEAK_PUNCTUATION_RE.search(normalized) and significant_chars >= 8:
         return True
-    return False
+    return _looks_like_cyrillic_dialogue_sentence(normalized)
+
+
+def _looks_like_cyrillic_dialogue_sentence(normalized: str) -> bool:
+    # Европейская пунктуация не покрывается CJK-регексами диалога:
+    # «Кошка не убегает.» (ASCII-точка) и «П-привет... это» (три точки)
+    # должны проходить как валидные реплики.
+    text = str(normalized or "").strip()
+    if not text or not _OCR_CYRILLIC_CHAR_RE.search(text):
+        return False
+    cyrillic_count = len(_OCR_CYRILLIC_CHAR_RE.findall(text))
+    if cyrillic_count < 3:
+        return False
+    if not any(ch in _OCR_DIALOGUE_CYRILLIC_SENTENCE_ENDINGS for ch in text):
+        return False
+    if _significant_char_count(text) < 8:
+        return False
+    return True
 
 
 def _clean_ocr_dialogue_text(text: str) -> str:
