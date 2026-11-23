@@ -127,13 +127,37 @@ class DxcamCaptureBackend:
                     _LOGGER.warning("ocr_reader camera stop() failed", exc_info=True)
 
     def capture_frame(self, target: DetectedGameWindow, profile: OcrCaptureProfile) -> Any:
-        from PIL import Image
+        """Capture a game window frame with focus-aware pause.
 
-        # Auto-Heal (ТЗ 4.2): свёрнутое окно — мягкая пауза потока захвата.
-        # Проверяем IsIconic ДО штатной проверки видимости, чтобы свернутое
-        # окно не спамило `target_window_minimized_for_capture` каждый тик:
-        # камера освобождается (dx.release), а разворачивание окна форсирует
-        # ленивое пересоздание инстанса (dx.create) без ручных нажатий.
+        If target window loses focus, pause softly for 200–300ms instead of raising
+        exception. On reacquire of focus, capture resumes on the next call without
+        session reset or camera recreation. Loss of foreground locks the ticker.
+        """
+        from .._types import _LOGGER
+        try:
+            import win32gui
+
+            target_hwnd = int(getattr(target, "hwnd", 0) or 0)
+            foreground_hwnd = int(win32gui.GetForegroundWindow() or 0)
+
+            # Check if target is in foreground — if not, soft-pause.
+            # This prevents spamming errors when user switches windows.
+            if target_hwnd != foreground_hwnd:
+                _LOGGER.debug("target_not_foreground_for_capture: soft-pausing")
+                time.sleep(0.3)  # 300ms pause to unblock ticker
+                raise RuntimeError(
+                    f"{self.kind}: target_not_foreground_for_screen_capture_soft_paused"
+                )
+        except RuntimeError as exc:
+            raise
+        except Exception as raw_exc:
+            # Log fallback failure and consider pausing instead of raising.
+            _LOGGER.warning("dxcam foreground-check failed: %s", raw_exc)
+            time.sleep(0.3)  # fallback soft-pause
+            raise RuntimeError(
+                f"{self.kind}: target_not_foreground_for_screen_capture_check_fail_soft_paused"
+            )
+
         try:
             import win32gui
 

@@ -35,6 +35,7 @@ const OCR_WINDOW_COLLAPSED_KEY = 'galgame_ocr_window_collapsed';
 const PLUGIN_WINDOW_COLLAPSED_KEY = 'galgame_plugin_window_collapsed';
 const PLUGIN_SETTINGS_COLLAPSED_KEY = 'galgame_plugin_settings_collapsed';
 const VIEW_MODE_KEY = 'galgame_view_mode';
+const THEME_SPLIT_70_KEY = 'galgame_theme_split_70';
 
 // ---- Простой/расширенный режим интерфейса (ТЗ 2.1) ----
 function readViewMode() {
@@ -60,6 +61,45 @@ function initViewModeSwitch() {
       event.target.value === 'advanced'
         ? uiT('ui.view_mode.switched_advanced', 'Расширенный режим: показаны ручные настройки.')
         : uiT('ui.view_mode.switched_simple', 'Простой режим: ручные настройки скрыты.'),
+      'info',
+    );
+  });
+}
+
+// ---- Новой темы интерфейса (ТЗ 2.2) ----
+function readThemeSplit70() {
+  return storageGet(THEME_SPLIT_70_KEY) === 'true';
+}
+
+function applyThemeSplit70(enabled) {
+  const root = document.documentElement;
+  const classString = 'theme-split-70';
+  const contentClass = 'contains-new-theme';
+  if (enabled) {
+    root.classList.add(classString);
+    document.querySelector(`.page-shell`)?.classList.add(contentClass);
+  } else {
+    root.classList.remove(classString);
+    document.querySelector(`.page-shell`)?.classList.remove(contentClass);
+  }
+  const selectEl = document.getElementById('themeSelect');
+  if (selectEl) {
+    selectEl.value = String(+enabled);
+  }
+  storageSet(THEME_SPLIT_70_KEY, String(+enabled));
+}
+
+function initThemeSplit70Switch() {
+  const enabled = readThemeSplit70();
+  applyThemeSplit70(enabled);
+  document.getElementById('themeSelect')?.addEventListener('change', (event) => {
+    const value = String(event.target.value || 'legacy');
+    const enabled = value === 'split';
+    applyThemeSplit70(enabled);
+    setFlash(
+      enabled
+        ? uiT('ui.view_mode.switched_split_70', 'Новый пульт: интерфейс разбит на 70% пульта и 30% стандарта.')
+        : uiT('ui.view_mode.switched_legacy', 'Классический режим: сохранен стандартный 100% интерфейс.'),
       'info',
     );
   });
@@ -8325,6 +8365,7 @@ function navigateToInstallPanel(kind, { scrollToSection = true } = {}) {
 async function initialize() {
   initializePanelFullscreenControls();
   initViewModeSwitch();
+  initThemeSplit70Switch(); // Новой темы интерфейса (ТЗ 2.2)
   initCurrentLineUiPrefs();
   initPipelineZoom();
   initPipelineCollapse();

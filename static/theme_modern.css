@@ -1,0 +1,339 @@
+/* Theme: 70/30 split with GitHub Dark Pro colors
+ * Separate from legacy CSS — non-destructive by design */
+
+:root {
+  --bg-page: #0d1117;
+  --bg-card: #161b22;
+  --border: #30363d;
+  --text-header: #f0f6fc;
+  --text-secondary: #8b949e;
+  --accent: #58a6ff;
+  --status-success: #238636;
+  --status-warning: #d29922;
+  --status-error: #da3633;
+  --font-ui: BlinkMacSystemFont, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+}
+
+.theme-split-70 .page-shell {
+  display: grid;
+  grid-template-columns: 70% 30%;
+  min-height: 100vh;
+}
+
+.theme-split-70 .main-view-container {
+  background-color: var(--bg-page);
+  color: var(--text-header);
+  padding: 16px;
+  border-right: 1px solid var(--border);
+}
+
+/* Hide legacy content when split mode is active */
+.theme-split-70 .legacy-main-content-out {
+  display: none;
+}
+
+.theme-split-70 .advanced-settings {
+  display: none; /* Hide legacy advanced-settings when using modern layout */
+}
+
+.theme-split-70 .advanced-toggle-row {
+  display: block;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 8px;
+  font-size: 0.875rem;
+}
+
+/* Wrapper for main content content-split-70-full */
+.theme-split-70 .theme-split-70 .content-split-70-full {
+  display: grid;
+  grid-template-columns: 70% 30%;
+  gap: 16px;
+  align-items: start;
+}
+
+/* Left panel (70%) - exclusively in new theme */
+.theme-split-70 .play-assist-hub {
+  grid-column: 1 / 2;
+  grid-row: 1 / -1;
+}
+
+/* Right panel (30%) - exclusively in new theme */
+.theme-split-70 .inspection-panel,
+.theme-split-70 .telemetry-panel {
+  grid-column: 2 / 3;
+  grid-row: 1 / -1;
+}
+
+/* Legacy content wrapper */
+.theme-split-70 .legacy-main-content-out {
+  display: none !important;
+}
+
+/* Left panel (70%) */
+.theme-split-70 .play-assist-hub {
+  width: 100%;
+  grid-column: 1 / 2;
+  grid-row: 1 / -1;
+}
+
+/* Right panel (30%) */
+.theme-split-70 .inspection-panel, .theme-split-70 .telemetry-panel {
+  width: 100%;
+  grid-column: 2 / 3;
+  grid-row: 1 / -1;
+}
+
+.theme-split-70 .inspection-panel {
+  margin-bottom: 16px;
+}
+
+.theme-split-70 .telemetry-panel {
+  margin-bottom: 16px;
+}
+
+/* Mode & TTS toggle groups */
+.theme-split-70 .mode-switch, .theme-split-70 .tts-pipeline-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.theme-split-70 .mode-btn,
+.theme-split-70 .pipeline-btn {
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-header);
+  font-family: var(--font-ui);
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: colors 0.2s ease, background 0.2s ease;
+}
+
+.theme-split-70 .mode-btn:hover,
+.theme-split-70 .pipeline-btn:hover {
+  background-color: rgba(88, 166, 255, 0.1);
+  border-color: var(--accent);
+}
+
+.theme-split-70 .mode-btn.active,
+.theme-split-70 .pipeline-btn.active {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+/* Status logs in header */
+.theme-split-70 .trace-led-group,
+.theme-split-70 .trace-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.theme-split-70 .trace-led {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: #6e7681;
+}
+
+.theme-split-70 .trace-led[data-state="on"] {
+  background-color: var(--status-success);
+  box-shadow: 0 0 6px rgba(35, 134, 54, 0.6);
+}
+
+.theme-split-70 .trace-led[data-state="off"] {
+  background-color: var(--status-error);
+}
+
+/* Window selector */
+.theme-split-70 .window-selector-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0;
+}
+
+.theme-split-70 .window-name {
+  font-family: var(--font-ui);
+  font-size: 0.925rem;
+  color: var(--text-header);
+  background: rgba(48, 54, 61, 0.5);
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  flex: 1;
+  min-width: 160px;
+}
+
+.theme-split-70 .window-select-btn {
+  padding: 4px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--accent);
+  background: transparent;
+  color: var(--accent);
+  font-family: var(--font-ui);
+  font-size: 0.85rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* Pipeline monitor bar */
+.theme-split-70 .pipeline-latency-chip {
+  background: rgba(22, 27, 34, 0.8);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 10px;
+  display: flex;
+  gap: 12px;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+
+/* Pipelines */
+.theme-split-70 .pipeline-step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.theme-split-70 .pipeline-time {
+  color: var(--text-secondary);
+}
+
+/* Left column text blocks */
+.theme-split-70 .text-block-game,
+.theme-split-70 .text-block-agent,
+.theme-split-70 .text-block-tts {
+  margin-top: 12px;
+  font-family: var(--font-ui);
+  color: var(--text-header);
+}
+
+.theme-split-70 .text-block-title {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.theme-split-70 .text-block-desc {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+}
+
+.theme-split-70 .text-block-content {
+  font-size: 0.95rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+/* Right column: card for help */
+.theme-split-70 .help-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+.theme-split-70 .help-card-title {
+  color: var(--accent);
+  font-family: var(--font-ui);
+  font-size: 0.9rem;
+  margin-bottom: 8px;
+  font-weight: 500;
+}
+
+.theme-split-70 .help-card-text {
+  font-family: var(--font-ui);
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+/* Telemetry & details */
+.theme-split-70 .telemetry-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(48, 54, 61, 0.5);
+  font-size: 0.85rem;
+}
+
+.theme-split-70 .telemetry-label {
+  color: var(--text-secondary);
+}
+
+.theme-split-70 .telemetry-value {
+  color: var(--text-header);
+  font-family: var(--font-mono);
+}
+
+/* Details for telemetry */
+.theme-split-70 .details-section {
+  background: rgba(22, 27, 34, 0.5);
+  border-radius: 6px;
+  padding: 10px;
+  margin-top: 8px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.theme-split-70 .details-row {
+  display: flex;
+  justify-content: space-between;
+  margin: 4px 0;
+}
+
+.theme-split-70 .details-value {
+  font-family: var(--font-mono);
+  color: var(--text-header);
+}
+
+/* Tech icons */
+.theme-split-70 .tech-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.theme-split-70 .tech-icon svg {
+  width: 18px;
+  height: 18px;
+  fill: var(--accent);
+}
+
+.theme-split-70 .tech-name {
+  font-family: var(--font-ui);
+  font-size: 0.85rem;
+  color: var(--text-header);
+}
+
+/* Collapse toggles in right column */
+.theme-split-70 .column-collapse-btn {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  border-radius: 4px;
+  padding: 4px 10px;
+  font-size: 0.8rem;
+  font-family: var(--font-ui);
+  cursor: pointer;
+  margin-top: 8px;
+  transition: colors 0.2s;
+}
+
+.theme-split-70 .column-collapse-btn:hover {
+  color: var(--text-header);
+  border-color: var(--text-secondary);
+}
