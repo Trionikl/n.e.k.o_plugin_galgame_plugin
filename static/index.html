@@ -9,23 +9,9 @@
   <meta http-equiv="Expires" content="0">
   <title data-i18n="ui.app.title">Помощник Galgame</title>
   <link rel="stylesheet" href="./style.css?v=20261123-dark-grid">
-  <link rel="stylesheet" href="./theme_modern.css?v=20261123-split">
+  <link rel="stylesheet" href="./theme_modern.css?v=20261124-split2">
 </head>
 
-  <style>
-    /* New layout container for split theme */
-    .content-split-70-full {
-      width: 100%;
-    }
-
-    .legacy-content-display {
-      display: block;
-    }
-
-    .legacy-content-hidden {
-      display: none;
-    }
-  </style>
 <body>
   <div class="page-shell">
 
@@ -44,9 +30,10 @@
     </div>
 
     <!-- ========== Этап B/C: основной интерфейс + настройки ========== -->
-    <div id="mainView" class="main-view-container contains-new-theme">
-      <div id="legacyMainContent" class="main-content-out">
-      <div id="contentSplit70" class="content-split-70-full">
+    <div id="mainView" class="main-view-container">
+
+      <!-- ========== Классический макет (единый вертикальный список) ========== -->
+      <div id="classicLayout">
 
       <!-- ========== Живой статус trace-лога (факт записи, не чекбокс) ========== -->
       <div id="traceHealthPanel" class="trace-health" hidden>
@@ -738,7 +725,91 @@
         </div><!-- /collapse-wrap-inner -->
       </div><!-- /advancedSettings -->
 
-      </div><!-- /.main-content -->
+      </div><!-- /classicLayout -->
+
+      <!-- ========== Новый пульт 70/30: изолированный двухколоночный макет ========== -->
+      <div id="modernSplitLayout" class="modern-split" hidden>
+        <!-- Шапка: одна чистая горизонтальная строка -->
+        <header class="m-header">
+          <div class="m-header-brand">
+            <svg class="brand-avatar" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="26" r="17" fill="#818cf8"/><path d="M10 16 L14 4 L21 12 Z" fill="#818cf8"/><path d="M38 16 L34 4 L27 12 Z" fill="#818cf8"/><circle cx="18" cy="25" r="2.2" fill="#111217"/><circle cx="30" cy="25" r="2.2" fill="#111217"/><path d="M20 32 Q24 35 28 32" stroke="#111217" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>
+            <h1 class="m-title" data-i18n="ui.app.title">Помощник Galgame</h1>
+          </div>
+          <div class="m-header-controls">
+            <select id="mThemeSelect" class="m-select" aria-label="Тема оформления">
+              <option value="legacy" data-i18n="ui.view_mode.classic">Классический вид</option>
+              <option value="split" data-i18n="ui.view_mode.split">Пульт 70/30 (Новая)</option>
+            </select>
+            <span class="m-badge" id="mTraceBadge" title="Состояние записи trace-лога">
+              <span id="mTraceLed" class="m-led" data-state="unknown" aria-hidden="true"></span>
+              <span id="mTraceLedText">Логи: …</span>
+            </span>
+            <button id="mTraceOpenBtn" class="m-btn" type="button" title="Открыть лог" data-i18n-title="ui.trace.open_in_editor">📂</button>
+            <button id="mTraceClearBtn" class="m-btn" type="button" title="Очистить лог" data-i18n-title="ui.trace.clear">🗑️</button>
+            <span class="m-badge" id="mWindowBadge" title="Текущее окно игры">🎮 <span id="mWindowName">—</span></span>
+            <button id="mWindowSelectBtn" class="m-btn" type="button" data-first-run-action="select_ocr_window" data-i18n="ui.button.select_window_short">Выбрать</button>
+          </div>
+        </header>
+
+        <div class="m-grid">
+          <!-- Левая колонка (70%): пульт и live-монитор -->
+          <div class="m-col-left">
+            <section class="m-card m-controls-card">
+              <div class="m-seg" id="mModeSwitch">
+                <button class="m-seg-btn" data-mode="companion" type="button" data-i18n="ui.mode.companion">Сопровождение</button>
+                <button class="m-seg-btn" data-mode="narrator" type="button" data-i18n="ui.mode.narrator">Рассказчик</button>
+                <button class="m-seg-btn" data-mode="silent" type="button" data-i18n="ui.mode.silent">Тихий</button>
+              </div>
+              <div class="m-seg" id="mTtsSwitch">
+                <button class="m-seg-btn" data-pipeline="agent" type="button" data-i18n="ui.tts.pipeline.agent">Через Агента</button>
+                <button class="m-seg-btn" data-pipeline="direct" type="button" data-i18n="ui.tts.pipeline.direct">Напрямую</button>
+                <button class="m-seg-btn" data-pipeline="off" type="button" data-i18n="ui.tts.pipeline.off">Выкл</button>
+              </div>
+            </section>
+
+            <section class="m-card m-pipeline-card">
+              <div class="m-latency">
+                <span id="mLatencyOcr">OCR: <b>—</b></span>
+                <span id="mLatencyLlm">LLM: <b>—</b></span>
+                <span id="mLatencyTts">TTS: <b>—</b></span>
+              </div>
+              <ol class="m-stepper">
+                <li id="mStepOcr" data-i18n="ui.pipeline.step_ocr">1. OCR</li>
+                <li class="m-step-arrow" aria-hidden="true">➔</li>
+                <li id="mStepAgent" data-i18n="ui.pipeline.step_agent">2. Агент</li>
+                <li class="m-step-arrow" aria-hidden="true">➔</li>
+                <li id="mStepTts" data-i18n="ui.pipeline.step_tts">3. TTS</li>
+              </ol>
+            </section>
+
+            <section class="m-card m-screen-card" data-modern-target="ocr">
+              <h4 class="m-card-title" data-i18n="ui.pipeline.card_ocr_modern">ТЕКСТ ИГРЫ (OCR)</h4>
+              <div id="mOcrText" class="m-screen-text">—</div>
+            </section>
+            <section class="m-card m-screen-card" data-modern-target="agent">
+              <h4 class="m-card-title" data-i18n="ui.pipeline.card_agent_modern">ОТВЕТ АГЕНТА</h4>
+              <div id="mAgentText" class="m-screen-text">—</div>
+            </section>
+            <section class="m-card m-screen-card" data-modern-target="tts">
+              <h4 class="m-card-title" data-i18n="ui.pipeline.card_tts_modern">СТАТУС ОЗВУЧКИ</h4>
+              <div id="mTtsText" class="m-screen-text">—</div>
+              <span id="mTtsBadge" class="m-tts-badge" data-state="off">🔇 Выкл</span>
+            </section>
+          </div>
+
+          <!-- Правая колонка (30%): инспектор и телеметрия -->
+          <div class="m-col-right">
+            <div id="mInspectorHost" class="m-card m-inspector-host"></div>
+            <section class="m-card m-telemetry">
+              <h4 class="m-card-title" data-i18n="ui.telemetry.title_modern">Статус системы</h4>
+              <div class="m-tele-row"><span data-i18n="ui.telemetry.engine">Движок:</span><b id="mTeleEngine">—</b></div>
+              <div class="m-tele-row"><span data-i18n="ui.telemetry.window">Окно:</span><b id="mTeleWindow">—</b></div>
+              <div class="m-tele-row"><span data-i18n="ui.telemetry.capture">Область захвата:</span><b id="mTeleCapture">—</b></div>
+              <div class="m-tele-row"><span data-i18n="ui.telemetry.session">Сессия OCR:</span><b id="mTeleSession">—</b></div>
+            </section>
+          </div>
+        </div>
+      </div><!-- /modernSplitLayout -->
 
       <aside id="inspectorPanel" class="inspector-panel">
         <div class="inspector-header" id="inspectorHeader">
@@ -794,13 +865,11 @@
       </div>
 
       <div id="flashMessage" class="flash-message" hidden></div>
-
-      </div><!-- /contentSplit70 -->
     </div><!-- /mainView -->
 
   </div>
 
   <script src="./i18n.js?v=20260509-ui-i18n-storage-locale"></script>
-  <script src="./main.js?v=20261123-dark-grid"></script>
+  <script src="./main.js?v=20261124-split2"></script>
 </body>
 </html>

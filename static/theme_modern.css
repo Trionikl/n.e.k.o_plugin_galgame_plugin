@@ -1,5 +1,9 @@
-/* Theme: 70/30 split with GitHub Dark Pro colors
- * Separate from legacy CSS — non-destructive by design */
+/* ==========================================================================
+   Тема «Пульт 70/30» (modern split layout)
+   Палитра GitHub Dark Pro.
+   ВСЕ правила изолированы под #modernSplitLayout / .m-* —
+   классическая тема (style.css) не затрагивается.
+   ========================================================================== */
 
 :root {
   --bg-page: #0d1117;
@@ -11,333 +15,400 @@
   --status-success: #238636;
   --status-warning: #d29922;
   --status-error: #da3633;
-  --font-ui: BlinkMacSystemFont, -apple-system, Segoe UI, Helvetica, Arial, sans-serif;
-  --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+  --font-ui: BlinkMacSystemFont, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+  --font-mono: "JetBrains Mono", "Fira Code", Consolas, monospace;
 }
 
-.theme-split-70 .page-shell {
-  display: grid;
-  grid-template-columns: 70% 30%;
-  min-height: 100vh;
+/* #mainView — грид 68fr/32fr (классический макет + инспектор).
+   В теме 70/30 инспектор физически переезжает внутрь нового пульта,
+   поэтому грид схлопывается в одну колонку на всю ширину. */
+.theme-split-70 #mainView {
+  grid-template-columns: 1fr;
+}
+#mainView > #modernSplitLayout {
+  min-height: 0;
+  overflow: auto;
 }
 
-.theme-split-70 .main-view-container {
-  background-color: var(--bg-page);
-  color: var(--text-header);
-  padding: 16px;
-  border-right: 1px solid var(--border);
-}
-
-/* Hide legacy content when split mode is active */
-.theme-split-70 .main-content-out > :not(#contentSplit70) {
-  display: none !important;
-}
-
-.theme-split-70 #contentSplit70 {
-  display: block;
-}
-
-.theme-split-70 .advanced-settings {
-  display: none; /* Hide legacy advanced-settings when using modern layout */
-}
-
-.theme-split-70 .advanced-toggle-row {
-  display: block;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 8px;
-  font-size: 0.875rem;
-}
-
-/* Wrapper for main content content-split-70-full */
-.theme-split-70 .theme-split-70 .content-split-70-full {
-  display: grid;
-  grid-template-columns: 70% 30%;
-  gap: 16px;
-  align-items: start;
-}
-
-/* Left panel (70%) - exclusively in new theme */
-.theme-split-70 .play-assist-hub {
-  grid-column: 1 / 2;
-  grid-row: 1 / -1;
-}
-
-/* Right panel (30%) - exclusively in new theme */
-.theme-split-70 .inspection-panel,
-.theme-split-70 .telemetry-panel {
-  grid-column: 2 / 3;
-  grid-row: 1 / -1;
-}
-
-/* Legacy content wrapper */
-.theme-split-70 .legacy-main-content-out {
-  display: none !important;
-}
-
-/* Left panel (70%) */
-.theme-split-70 .play-assist-hub {
-  width: 100%;
-  grid-column: 1 / 2;
-  grid-row: 1 / -1;
-}
-
-/* Right panel (30%) */
-.theme-split-70 .inspection-panel, .theme-split-70 .telemetry-panel {
-  width: 100%;
-  grid-column: 2 / 3;
-  grid-row: 1 / -1;
-}
-
-.theme-split-70 .inspection-panel {
-  margin-bottom: 16px;
-}
-
-.theme-split-70 .telemetry-panel {
-  margin-bottom: 16px;
-}
-
-/* Mode & TTS toggle groups */
-.theme-split-70 .mode-switch, .theme-split-70 .tts-pipeline-switch {
+/* ---- Корневой контейнер новой темы ---- */
+#modernSplitLayout {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.theme-split-70 .mode-btn,
-.theme-split-70 .pipeline-btn {
-  padding: 6px 12px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: transparent;
+  flex-direction: column;
+  min-height: 100vh;
+  background: var(--bg-page);
   color: var(--text-header);
   font-family: var(--font-ui);
-  font-size: 0.85rem;
-  cursor: pointer;
-  transition: colors 0.2s ease, background 0.2s ease;
+  font-size: 14px;
+}
+#modernSplitLayout[hidden] {
+  display: none !important;
+}
+#modernSplitLayout :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
-.theme-split-70 .mode-btn:hover,
-.theme-split-70 .pipeline-btn:hover {
-  background-color: rgba(88, 166, 255, 0.1);
-  border-color: var(--accent);
-}
-
-.theme-split-70 .mode-btn.active,
-.theme-split-70 .pipeline-btn.active {
-  background-color: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-}
-
-/* Status logs in header */
-.theme-split-70 .trace-led-group,
-.theme-split-70 .trace-toolbar {
+/* ==========================================================================
+   Шапка: одна чистая горизонтальная строка
+   ========================================================================== */
+.m-header {
   display: flex;
+  justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-page);
 }
 
-.theme-split-70 .trace-led {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background-color: #6e7681;
-}
-
-.theme-split-70 .trace-led[data-state="on"] {
-  background-color: var(--status-success);
-  box-shadow: 0 0 6px rgba(35, 134, 54, 0.6);
-}
-
-.theme-split-70 .trace-led[data-state="off"] {
-  background-color: var(--status-error);
-}
-
-/* Window selector */
-.theme-split-70 .window-selector-group {
+.m-header-brand {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 10px 0;
+  min-width: 0;
 }
-
-.theme-split-70 .window-name {
-  font-family: var(--font-ui);
-  font-size: 0.925rem;
+.m-header-brand .brand-avatar {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+}
+.m-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
   color: var(--text-header);
-  background: rgba(48, 54, 61, 0.5);
-  padding: 4px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  flex: 1;
-  min-width: 160px;
-}
-
-.theme-split-70 .window-select-btn {
-  padding: 4px 12px;
-  border-radius: 6px;
-  border: 1px solid var(--accent);
-  background: transparent;
-  color: var(--accent);
-  font-family: var(--font-ui);
-  font-size: 0.85rem;
-  cursor: pointer;
+  line-height: 1.2;
   white-space: nowrap;
 }
 
-/* Pipeline monitor bar */
-.theme-split-70 .pipeline-latency-chip {
-  background: rgba(22, 27, 34, 0.8);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 6px 10px;
-  display: flex;
-  gap: 12px;
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-}
-
-/* Pipelines */
-.theme-split-70 .pipeline-step {
+.m-header-controls {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-.theme-split-70 .pipeline-time {
-  color: var(--text-secondary);
-}
-
-/* Left column text blocks */
-.theme-split-70 .text-block-game,
-.theme-split-70 .text-block-agent,
-.theme-split-70 .text-block-tts {
-  margin-top: 12px;
-  font-family: var(--font-ui);
+.m-select {
+  appearance: auto;
+  background: var(--bg-card);
   color: var(--text-header);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 13px;
+  font-family: var(--font-ui);
+  cursor: pointer;
+  max-width: 240px;
+}
+.m-select:hover {
+  border-color: var(--accent);
 }
 
-.theme-split-70 .text-block-title {
-  font-size: 0.85rem;
-  color: var(--text-secondary);
-  margin-bottom: 6px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+.m-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 13px;
+  color: var(--text-header);
+  max-width: 320px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.m-badge span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.theme-split-70 .text-block-desc {
-  font-size: 0.8rem;
-  color: var(--text-secondary);
-  margin-bottom: 8px;
+.m-led {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #6e7681;
+  flex-shrink: 0;
+}
+.m-led[data-state="on"] {
+  background: var(--status-success);
+  box-shadow: 0 0 6px rgba(35, 134, 54, 0.7);
+}
+.m-led[data-state="off"] {
+  background: var(--status-error);
+}
+.m-led[data-state="error"] {
+  background: var(--status-error);
 }
 
-.theme-split-70 .text-block-content {
-  font-size: 0.95rem;
-  line-height: 1.5;
-  white-space: pre-wrap;
+.m-btn {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-header);
+  font-size: 13px;
+  font-family: var(--font-ui);
+  padding: 5px 10px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+  white-space: nowrap;
+}
+.m-btn:hover {
+  background: rgba(88, 166, 255, 0.12);
+  border-color: var(--accent);
+}
+.m-btn:active {
+  background: rgba(88, 166, 255, 0.2);
 }
 
-/* Right column: card for help */
-.theme-split-70 .help-card {
+/* ==========================================================================
+   Двухколоночная сетка 70/30 (7fr / 3fr, отступ 16px)
+   ========================================================================== */
+.m-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 7fr 3fr;
+  gap: 16px;
+  padding: 16px;
+  align-items: start;
+}
+
+.m-col-left,
+.m-col-right {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* ==========================================================================
+   Карточки
+   ========================================================================== */
+.m-card {
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 16px;
-  margin-bottom: 16px;
 }
 
-.theme-split-70 .help-card-title {
-  color: var(--accent);
-  font-family: var(--font-ui);
-  font-size: 0.9rem;
-  margin-bottom: 8px;
-  font-weight: 500;
-}
-
-.theme-split-70 .help-card-text {
-  font-family: var(--font-ui);
-  font-size: 0.85rem;
+.m-card-title {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--text-secondary);
-  line-height: 1.5;
 }
 
-/* Telemetry & details */
-.theme-split-70 .telemetry-item {
+/* ---- Группа управления: режимы + озвучка ---- */
+.m-controls-card {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 6px 0;
-  border-bottom: 1px solid rgba(48, 54, 61, 0.5);
-  font-size: 0.85rem;
+  flex-direction: column;
+  gap: 12px;
 }
 
-.theme-split-70 .telemetry-label {
-  color: var(--text-secondary);
+.m-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
-
-.theme-split-70 .telemetry-value {
-  color: var(--text-header);
-  font-family: var(--font-mono);
+.m-seg + .m-seg,
+.m-seg-row + .m-seg-row {
+  margin-top: 0;
 }
-
-/* Details for telemetry */
-.theme-split-70 .details-section {
-  background: rgba(22, 27, 34, 0.5);
+.m-seg-btn {
+  background: transparent;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 10px;
-  margin-top: 8px;
-  font-size: 0.8rem;
+  color: var(--text-header);
+  font-size: 13px;
+  font-family: var(--font-ui);
+  padding: 6px 14px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.m-seg-btn:hover {
+  background: rgba(88, 166, 255, 0.1);
+  border-color: var(--accent);
+}
+.m-seg-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+.m-seg-btn:disabled,
+.m-seg-btn[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ---- Полоса пайплайна: тайминги + шаги ---- */
+.m-pipeline-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.m-latency {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-family: var(--font-mono);
+  font-size: 13px;
   color: var(--text-secondary);
 }
-
-.theme-split-70 .details-row {
-  display: flex;
-  justify-content: space-between;
-  margin: 4px 0;
+.m-latency b {
+  color: var(--text-header);
+  font-weight: 600;
 }
 
-.theme-split-70 .details-value {
-  font-family: var(--font-mono);
+.m-stepper {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.m-stepper li {
+  font-size: 13px;
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 12px;
+  background: transparent;
+}
+.m-stepper li.m-step-arrow {
+  border: none;
+  padding: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+.m-stepper li.active {
+  color: var(--text-header);
+  border-color: var(--accent);
+  background: rgba(88, 166, 255, 0.1);
+}
+.m-stepper li.done {
+  color: var(--text-header);
+  border-color: var(--status-success);
+  background: rgba(35, 134, 54, 0.12);
+}
+.m-stepper li.error {
+  color: #ffffff;
+  border-color: var(--status-error);
+  background: rgba(218, 54, 51, 0.15);
+}
+
+/* ---- Экраны вывода информации: глубокий черный фон ---- */
+.m-screen-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.m-screen-text {
+  background: #0d1117;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px;
+  min-height: 64px;
+  max-height: 220px;
+  overflow-y: auto;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
   color: var(--text-header);
 }
 
-/* Tech icons */
-.theme-split-70 .tech-icon {
+.m-tts-badge {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 8px;
-}
-
-.theme-split-70 .tech-icon svg {
-  width: 18px;
-  height: 18px;
-  fill: var(--accent);
-}
-
-.theme-split-70 .tech-name {
-  font-family: var(--font-ui);
-  font-size: 0.85rem;
-  color: var(--text-header);
-}
-
-/* Collapse toggles in right column */
-.theme-split-70 .column-collapse-btn {
-  background: none;
+  align-self: flex-start;
   border: 1px solid var(--border);
-  color: var(--text-secondary);
-  border-radius: 4px;
+  border-radius: 6px;
   padding: 4px 10px;
-  font-size: 0.8rem;
-  font-family: var(--font-ui);
-  cursor: pointer;
-  margin-top: 8px;
-  transition: colors 0.2s;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.m-tts-badge[data-state="sent"] {
+  color: var(--text-header);
+  border-color: var(--status-success);
+  background: rgba(35, 134, 54, 0.12);
+}
+.m-tts-badge[data-state="failed"] {
+  color: #ffffff;
+  border-color: var(--status-error);
+  background: rgba(218, 54, 51, 0.15);
 }
 
-.theme-split-70 .column-collapse-btn:hover {
+/* ==========================================================================
+   Правая колонка: инспектор + телеметрия
+   ========================================================================== */
+/* Хост, куда JS переносит единственный #inspectorPanel.
+   .inspector-panel сама рисует рамку/фон — хост без дубля. */
+.m-inspector-host {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  max-height: 55vh;
+}
+.m-inspector-host .inspector-panel {
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+  max-height: none;
+  height: 100%;
+}
+
+/* ---- Статус системы (телеметрия) ---- */
+.m-telemetry {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.m-tele-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid rgba(48, 54, 61, 0.5);
+  font-size: 13px;
+}
+.m-tele-row:last-child {
+  border-bottom: none;
+}
+.m-tele-row span {
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.m-tele-row b {
   color: var(--text-header);
-  border-color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-weight: 500;
+  text-align: right;
+  word-break: break-all;
+  min-width: 0;
+}
+
+/* ==========================================================================
+   Адаптив: узкий экран — одна колонка
+   ========================================================================== */
+@media (max-width: 900px) {
+  .m-grid {
+    grid-template-columns: 1fr;
+  }
+  .m-inspector-host {
+    max-height: 40vh;
+  }
+  .m-title {
+    white-space: normal;
+  }
 }
