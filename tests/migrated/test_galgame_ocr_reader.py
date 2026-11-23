@@ -275,6 +275,11 @@ def test_dxcam_create_timeout_rate_limits_after_failure_threshold(
     )
     monkeypatch.setattr(
         galgame_dxcam_backend,
+        "_require_foreground_screen_capture_target",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        galgame_dxcam_backend,
         "_target_screen_capture_rect",
         lambda _target: (0, 0, 100, 100),
     )

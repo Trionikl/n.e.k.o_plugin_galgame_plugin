@@ -581,6 +581,24 @@ class Win32CaptureBackend:
         if detail in self._logged_fallback_details:
             return
         self._logged_fallback_details.add(detail)
+        # Смена движка захвата должна быть видна в сквозном trace-логе
+        # (galgame_trace.log): раньше фолбэк DXcam -> MSS был невидим,
+        # пользователь видел «mss» в телеметрии без объяснения причины.
+        # Пишется независимо от plugin-логгера (может отсутствовать в тестах).
+        try:
+            from ..trace_log import trace as _trace
+
+            _trace(
+                "CAPTURE",
+                f"Фолбэк захвата: {selected_kind} -> {actual_kind} ({detail})",
+                {
+                    "selected_kind": selected_kind,
+                    "actual_kind": actual_kind,
+                    "detail": detail,
+                },
+            )
+        except Exception:
+            pass
         if self._logger is None:
             return
         try:

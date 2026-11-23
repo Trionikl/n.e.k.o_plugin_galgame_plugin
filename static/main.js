@@ -5667,7 +5667,17 @@ function renderOcrRuntime(status) {
   ]);
 
   // ---- Телеметрия в новом пульте 70/30 (#modernSplitLayout) ----
-  const teleEngine = String(fromCapture('backend_kind', 'capture_backend_kind') || captureProfile || '—');
+  const teleEngineKind = String(fromCapture('backend_kind', 'capture_backend_kind') || captureProfile || '—');
+  // Видимый фолбэк DXcam -> MSS/PyAutoGUI. Селекция остаётся dxcam, движок
+  // возвращается автоматически при возврате окна на передний план — поэтому
+  // суффикс помечает временное состояние, а не новую настройку.
+  const teleEngineDetail = String(fromCapture('backend_detail', 'capture_backend_detail') || '');
+  let teleEngine = teleEngineKind;
+  let teleEngineTitle = (teleEngineDetail && teleEngineDetail !== 'selected') ? teleEngineDetail : '';
+  if (/dxcam_(failed|unavailable)_fallback/.test(teleEngineDetail)) {
+    teleEngine = `${teleEngineKind} (временно)`;
+    teleEngineTitle = `Фолбэк захвата DXcam -> ${teleEngineKind}: ${teleEngineDetail}. Покадровый режим — при возврате окна на передний план DXcam включится автоматически.`;
+  }
   const teleWindow = windowTitle
     ? `${windowTitle}${fromWindow('target_is_foreground') || fromWindow('input_target_foreground') ? ' · В фокусе' : ' · Ожидание'}`
     : '—';
@@ -5687,6 +5697,10 @@ function renderOcrRuntime(status) {
       node.textContent = value;
     }
   });
+  const mTeleEngineNode = document.getElementById('mTeleEngine');
+  if (mTeleEngineNode) {
+    mTeleEngineNode.title = teleEngineTitle;
+  }
   const mWindowName = document.getElementById('mWindowName');
   if (mWindowName) {
     mWindowName.textContent = windowTitle || '—';

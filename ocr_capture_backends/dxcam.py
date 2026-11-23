@@ -129,35 +129,15 @@ class DxcamCaptureBackend:
     def capture_frame(self, target: DetectedGameWindow, profile: OcrCaptureProfile) -> Any:
         """Capture a game window frame with focus-aware pause.
 
-        If target window loses focus, pause softly for 200–300ms instead of raising
-        exception. On reacquire of focus, capture resumes on the next call without
-        session reset or camera recreation. Loss of foreground locks the ticker.
+        Focus is enforced by the standard helper ``_require_foreground_screen_capture_target``
+        inside the grab loop below (GA_ROOT-aware via win32gui.GetAncestor, so child
+        windows of the game are counted correctly) — once before the grab and once
+        after, with NO blocking sleep in the synchronous capture path. When the target
+        loses foreground the helper raises *before* ``camera.grab`` and before the
+        ``_consecutive_failures`` increment, so an Alt+Tab never counts toward the
+        30s "dxcam rate limited" cooldown; on reacquire of focus the next call captures
+        normally without a session reset or camera recreation.
         """
-        from .._types import _LOGGER
-        try:
-            import win32gui
-
-            target_hwnd = int(getattr(target, "hwnd", 0) or 0)
-            foreground_hwnd = int(win32gui.GetForegroundWindow() or 0)
-
-            # Check if target is in foreground — if not, soft-pause.
-            # This prevents spamming errors when user switches windows.
-            if target_hwnd != foreground_hwnd:
-                _LOGGER.debug("target_not_foreground_for_capture: soft-pausing")
-                time.sleep(0.3)  # 300ms pause to unblock ticker
-                raise RuntimeError(
-                    f"{self.kind}: target_not_foreground_for_screen_capture_soft_paused"
-                )
-        except RuntimeError as exc:
-            raise
-        except Exception as raw_exc:
-            # Log fallback failure and consider pausing instead of raising.
-            _LOGGER.warning("dxcam foreground-check failed: %s", raw_exc)
-            time.sleep(0.3)  # fallback soft-pause
-            raise RuntimeError(
-                f"{self.kind}: target_not_foreground_for_screen_capture_check_fail_soft_paused"
-            )
-
         try:
             import win32gui
 
@@ -214,6 +194,8 @@ class DxcamCaptureBackend:
                 raise RuntimeError(
                     f"dxcam_grab_returned_none_after_{_DXCAM_GRAB_RETRY_ATTEMPTS + 1}_attempts"
                 )
+        from PIL import Image
+
         image = Image.fromarray(frame).convert("RGB")
         return _crop_window_image(
             image,
