@@ -8914,7 +8914,11 @@ document.getElementById('primaryDiagnosisPanel').addEventListener('click', (even
     setFlash(error instanceof Error ? error.message : String(error), 'error');
   });
 });
-document.getElementById('firstRunGuide').addEventListener('click', (event) => {
+// Единое document-level делегирование кнопок первого запуска: покрывает
+// динамические действия в #primaryDiagnosisPanel/#firstRunGuide/#onboardingView
+// и шапочную кнопку «Выбрать» (#mWindowSelectBtn), которой раньше не было
+// обработчика вне контейнеров диагностики.
+document.addEventListener('click', (event) => {
   const target = eventElement(event.target);
   const button = target ? target.closest('[data-first-run-action]') : null;
   if (!button) {
@@ -8925,15 +8929,8 @@ document.getElementById('firstRunGuide').addEventListener('click', (event) => {
     setFlash(error instanceof Error ? error.message : String(error), 'error');
   });
 });
-document.getElementById('resetTutorialBtn')?.addEventListener('click', (event) => {
-  const button = eventElement(event.currentTarget);
-  if (!button) {
-    return;
-  }
-  withButtonPending(button, uiT('ui.pending.processing', 'Обработка...'), () => handleDiagnosisAction('reset_tutorial')).catch((error) => {
-    setFlash(error instanceof Error ? error.message : String(error), 'error');
-  });
-});
+// #resetTutorialBtn покрыт document-level делегированием [data-first-run-action]
+// (атрибут есть в разметке) — отдельный слушатель удалён, чтобы не дублировать действие.
 document.getElementById('saveModeBtn').addEventListener('click', () => {
   withButtonPending('saveModeBtn', uiT('ui.pending.saving', 'Сохранение...'), saveMode).catch((error) => { console.error('[galgame] async action failed', error); });
 });
@@ -9178,17 +9175,8 @@ document.querySelectorAll('[data-skip-onboarding]').forEach((btn) => {
   });
 });
 
-document.getElementById('onboardingView').addEventListener('click', (event) => {
-  const target = eventElement(event.target);
-  const button = target ? target.closest('[data-first-run-action]') : null;
-  if (!button) {
-    return;
-  }
-  const action = button.getAttribute('data-first-run-action') || '';
-  handleFirstRunActionClick(button, action).catch((error) => {
-    setFlash(error instanceof Error ? error.message : String(error), 'error');
-  });
-});
+// #onboardingView покрыт document-level делегированием [data-first-run-action]
+// — отдельный слушатель удалён, чтобы клик не срабатывал дважды.
 
 const advancedToggleBtn = document.getElementById('advancedToggleBtn');
 if (advancedToggleBtn) {
