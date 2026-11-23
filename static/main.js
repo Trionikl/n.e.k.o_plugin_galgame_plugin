@@ -72,21 +72,18 @@ function readThemeSplit70() {
 }
 
 function applyThemeSplit70(enabled) {
-  const root = document.documentElement;
+  const body = document.body;
   const classString = 'theme-split-70';
-  const contentClass = 'contains-new-theme';
   if (enabled) {
-    root.classList.add(classString);
-    document.querySelector(`.page-shell`)?.classList.add(contentClass);
+    body.classList.add(classString);
   } else {
-    root.classList.remove(classString);
-    document.querySelector(`.page-shell`)?.classList.remove(contentClass);
+    body.classList.remove(classString);
   }
   const selectEl = document.getElementById('themeSelect');
   if (selectEl) {
-    selectEl.value = String(+enabled);
+    selectEl.value = enabled ? 'split' : 'legacy';
   }
-  storageSet(THEME_SPLIT_70_KEY, String(+enabled));
+  storageSet(THEME_SPLIT_70_KEY, enabled ? 'true' : 'false');
 }
 
 function initThemeSplit70Switch() {

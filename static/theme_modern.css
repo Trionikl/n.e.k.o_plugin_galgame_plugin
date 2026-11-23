@@ -29,8 +29,12 @@
 }
 
 /* Hide legacy content when split mode is active */
-.theme-split-70 .legacy-main-content-out {
-  display: none;
+.theme-split-70 .main-content-out > :not(#contentSplit70) {
+  display: none !important;
+}
+
+.theme-split-70 #contentSplit70 {
+  display: block;
 }
 
 .theme-split-70 .advanced-settings {
