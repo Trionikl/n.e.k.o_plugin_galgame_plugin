@@ -4543,8 +4543,13 @@ function initTtsPipelineControls() {
     btn.addEventListener('click', async () => {
       const pipeline = normalizeTtsPipeline(btn.dataset.pipeline);
       try {
+        // setTtsPipeline сам показывает setFlash при отказе callPlugin;
+        // здесь только фиксируем ошибку в консоли, чтобы клик не был
+        // «молчаливо проглочен» (предыдущий catch (_) {} глотал отказ).
         await setTtsPipeline(pipeline, { silentFlash: false, persist: true });
-      } catch (_) {}
+      } catch (error) {
+        console.error('[galgame] tts pipeline switch failed', error);
+      }
     });
   });
   updateTtsPipelineSwitchControl(selectedTtsPipeline, { ready: true });
@@ -4580,6 +4585,14 @@ function updateModeSwitchControl(currentMode, { ready = true } = {}) {
   });
   modeSwitchEl.dataset.active = ready ? currentMode : '';
   modeSwitchEl.dataset.ready = ready ? 'true' : 'false';
+  // Зеркалируем ready/disabled на modern-контейнер, чтобы guard кликов не
+  // зависел только от классического #modeSwitch (оба переключателя живут
+  // одновременно в разметке 70/30).
+  const mModeSwitchEl = document.getElementById('mModeSwitch');
+  if (mModeSwitchEl) {
+    mModeSwitchEl.dataset.active = ready ? currentMode : '';
+    mModeSwitchEl.dataset.ready = ready ? 'true' : 'false';
+  }
   if (!ready) {
     modeSwitchEl.style.removeProperty('--indicator-left');
     modeSwitchEl.style.removeProperty('--indicator-width');
@@ -9132,8 +9145,14 @@ document.getElementById('ocrProfileProcessInput').addEventListener('blur', () =>
 
 document.querySelectorAll('#modeSwitch .mode-btn, #mModeSwitch .m-seg-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
+    // Ready-флаг читается с обоих переключателей режима: до первого
+    // renderStatus оба имеют ready=false и клики корректно игнорируются,
+    // после загрузки — оба получают ready=true (см. updateModeSwitchControl).
     const modeSwitchEl = document.getElementById('modeSwitch');
-    if (!modeSwitchEl || modeSwitchEl.dataset.ready !== 'true') {
+    const mModeSwitchEl = document.getElementById('mModeSwitch');
+    const modeReady = (modeSwitchEl && modeSwitchEl.dataset.ready === 'true')
+      || (mModeSwitchEl && mModeSwitchEl.dataset.ready === 'true');
+    if (!modeReady) {
       return;
     }
     const mode = btn.dataset.mode;
