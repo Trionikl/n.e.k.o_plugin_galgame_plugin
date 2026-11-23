@@ -22,6 +22,7 @@ from market_plugins.galgame_plugin import ocr_manager_text as galgame_ocr_manage
 from market_plugins.galgame_plugin import ocr_rapidocr_backend as galgame_ocr_rapidocr_backend
 from market_plugins.galgame_plugin import ocr_reader as galgame_ocr_reader
 from market_plugins.galgame_plugin import ocr_text_normalize as galgame_ocr_text_normalize
+from market_plugins.galgame_plugin import agent_scene_state as galgame_agent_scene_state
 from market_plugins.galgame_plugin.models import (
     DEFAULT_OCR_CAPTURE_BOTTOM_INSET_RATIO,
     DEFAULT_OCR_CAPTURE_TOP_RATIO,
@@ -8962,3 +8963,56 @@ def test_build_config_parses_background_poll_interval(tmp_path: Path) -> None:
 
     assert config.ocr_reader_background_poll_interval_seconds == 3.5
     assert config.ocr_reader.ocr_reader_background_poll_interval_seconds == 3.5
+
+
+# ── Регрессия «Молчание Агента»: кириллическая реплика доходит до stable line ──
+# В galgame_trace.log фраза «Кошка не убегает.» отклонялась 11 раз подряд
+# (dialogue_evidence_rejected): ASCII-точка не проходила CJK-гейт диалога,
+# snapshot оставался пустым, _is_actionable == False и агент выдавал
+# bridge_inactive, а нарратор/TTS не запускались. Тест фиксирует всю цепь:
+# реплика → валидатор диалога → стабильная строка → непустой snapshot →
+# actionable-мост (иначе bridge_inactive).
+
+
+def test_cyrillic_dialogue_reaches_stable_line_and_actionable_bridge(tmp_path: Path) -> None:
+    bridge_root = tmp_path / "bridge"
+    bridge_root.mkdir()
+    writer = OcrReaderBridgeWriter(bridge_root=bridge_root, time_fn=lambda: 4000.0)
+    writer.start_session(_window()[0])
+    manager = OcrReaderManager(
+        logger=_Logger(),
+        config=_make_config(bridge_root),
+        time_fn=lambda: 4000.0,
+        platform_fn=lambda: True,
+        window_scanner=_window,
+        capture_backend=_FakeCaptureBackend(),
+        ocr_backend=_FakeOcrBackend(),
+        writer=writer,
+    )
+    text = "Кошка не убегает."
+    # До фикса эта строка отклонялась фильтром dialogue_evidence_rejected
+    # (в валидатор диалога не доходили ни strong-, ни weak-пунктуация).
+    assert galgame_ocr_text_normalize._looks_like_ocr_dialogue_normalized_text(
+        galgame_ocr_text_normalize._clean_ocr_dialogue_text(text)
+    )
+    emitted = manager._emit_line_from_ocr_text(text, now=4000.0, repeat_threshold=1)
+    assert emitted is True
+    assert manager._last_dialogue_decision.accepted is True
+    assert manager._last_dialogue_decision.stability == "stable"
+    assert manager._last_dialogue_decision.rejection_reason is None
+    assert manager._default_ocr_state.stable_text == text
+    assert (
+        str(manager._last_dialogue_decision.line_payload.get("text") or "") == "убегает."
+        or "Кошка" in str(manager._last_dialogue_decision.line_payload.get("text") or "")
+    )
+    # Stable line → непустой latest_snapshot → мост actionable, а не
+    # bridge_inactive (причина молчания Агента и отсутствия TTS).
+    snapshot = dict(manager._writer.current_state or {})
+    assert snapshot, "latest_snapshot должен стать непустым после stable line"
+    shared = {
+        "current_connection_state": "active",
+        "active_session_id": writer.game_id,
+        "stream_reset_pending": False,
+        "latest_snapshot": snapshot,
+    }
+    assert galgame_agent_scene_state.AgentSceneStateMixin._is_actionable(shared) is True
