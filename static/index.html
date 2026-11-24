@@ -396,6 +396,26 @@
                   </div>
                 </section>
 
+                <section class="plugin-control-card plugin-control-card-wide" aria-labelledby="pluginControlPromptTitle">
+                  <div class="plugin-control-card-head">
+                    <p class="list-kicker">Agent</p>
+                    <h3 id="pluginControlPromptTitle" data-i18n="ui.settings.prompt.title">Системный промпт спутницы (Режим Agent)</h3>
+                  </div>
+                  <div class="plugin-control-card-body">
+                    <label class="field">
+                      <textarea id="agentPromptInput" rows="8" readonly spellcheck="false"
+                                data-i18n-aria-label="ui.settings.prompt.aria"></textarea>
+                      <small class="field-note" data-i18n="ui.settings.prompt.note">Изменения применяются к следующему циклу LLM без перезапуска.</small>
+                    </label>
+                    <div class="plugin-control-actions inline-actions">
+                      <button id="agentPromptEditBtn" type="button" class="secondary" data-i18n="ui.settings.prompt.edit">✏️ Редактировать</button>
+                      <button id="agentPromptSaveBtn" type="button" class="primary" hidden data-i18n="ui.button.save">Сохранить</button>
+                      <button id="agentPromptCancelBtn" type="button" class="ghost" hidden data-i18n="ui.button.cancel">Отмена</button>
+                      <button id="agentPromptResetBtn" type="button" class="ghost" hidden data-i18n="ui.settings.prompt.reset">Сбросить к заводскому</button>
+                    </div>
+                  </div>
+                </section>
+
                 <section class="plugin-control-card plugin-control-card-wide character-profile-control-card" aria-labelledby="pluginControlCharacterTitle">
                   <div class="plugin-control-card-head">
                     <p class="list-kicker">Character</p>

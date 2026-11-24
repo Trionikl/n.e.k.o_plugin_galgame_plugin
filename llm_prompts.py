@@ -7,8 +7,22 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from .agent_prompt_config import get_agent_prompt_config
 from .context_builder import _compact_lines_by_importance, _condense_dialogue_batch
 from .context_tokens import estimate_context_tokens
+
+def get_agent_prompt_override() -> str:
+    """ТЗ 5: активный кастомный системный промпт спутницы (хот-релоад).
+
+    Читается из синглтона ``agent_prompt_config`` на каждом LLM-вызове:
+    изменение промпта в UI применяется на следующем же инференсе.
+    Пустая строка = действует заводское значение плагина.
+    """
+    cfg = get_agent_prompt_config()
+    if cfg.is_default():
+        return ""
+    return str(cfg.get() or "")
+
 
 _PROMPT_CONTEXT_DEFAULT_MAX_TOKENS = 6000
 _PROMPT_COMPACTION_LEVELS = (
@@ -569,6 +583,15 @@ def build_prompt_messages_with_metadata(
     prompt_context, semantic_metadata = _condense_context(context, config)
     context_result = _context_json_result_for_prompt(prompt_context, config)
     system_prompt += _truncation_notice(context_result.metadata)
+    # ТЗ 5: управляемый системный промпт спутницы (хот-релоад из синглтона).
+    # Прочитывается на КАЖДОМ вызове — изменение промпта в UI применяется на
+    # следующем же LLM-цикле без перезапуска. Для agent_reply кастомный промпт
+    # добавляется КАК ДОПОЛНИТЕЛЬНАЯ ролевая директива после базового
+    # системного промпта (замена целиком сломала бы JSON-контрактassistance-системы).
+    if operation == "agent_reply":
+        override = get_agent_prompt_override()
+        if override:
+            system_prompt = f"{system_prompt}\n\nRole directive: {override}"
     user_prompt = (
         _USER_PROMPT_PREFIXES[operation]
         + f"{_json_dump(_EXAMPLES[operation])}\n\n"

@@ -14,7 +14,7 @@ from utils.llm_client import create_chat_llm_async
 from utils.token_tracker import set_call_type
 
 from .context_tokens import truncate_tokens_heuristic
-from .llm_prompts import build_prompt_messages_with_metadata
+from .llm_prompts import build_prompt_messages_with_metadata, get_agent_prompt_override
 
 if TYPE_CHECKING:
     from utils.llm_client import ChatOpenAI
@@ -613,34 +613,7 @@ class GalgameLLMBackend:
             return [
                 {
                     "role": "system",
-                    "content": (
-                        "You are a Galgame dialogue TTS narrator. You receive raw OCR text "
-                        "captured from a visual-novel dialogue box. Your job is to produce a "
-                        "single line of CLEAN, SPEECH-READY dialogue for a text-to-speech "
-                        "engine.\n\n"
-                        "Rules:\n"
-                        "1. DROP UI and system noise entirely. Never narrate menu buttons or "
-                        "static chrome such as: Save, Load, Config, Settings, Auto, Skip, "
-                        "History/Log, Backlog, Continue, Start, Volume, Name, dialogue-number "
-                        "indicators, progress bars, watermark, or any short isolated "
-                        "one/two-word button label that is clearly a UI element rather than a "
-                        "character's speech.\n"
-                        "2. Keep ONLY the actual spoken dialogue of the character(s). If the "
-                        "input contains both a UI line and a real dialogue line, return only "
-                        "the dialogue line.\n"
-                        "3. If the dialogue is in ENGLISH (or any non-Russian language), "
-                        "translate it into natural, lively, colloquial Russian that a "
-                        "character would actually say. Keep tone, emotion and meaning. Do not "
-                        "add a speaker name, commentary, quotation marks, markdown or "
-                        "parentheses.\n"
-                        "4. If the dialogue is already in Russian, return it verbatim (trim "
-                        "leading/trailing whitespace and stray brackets), do not paraphrase.\n"
-                        "5. If there is no real dialogue at all (only UI noise or empty "
-                        "input), return an empty string for 'narration'.\n\n"
-                        "Output MUST be a JSON object with a single key \"narration\" whose "
-                        "value is the clean, speech-ready string (possibly empty). No markdown, "
-                        "no code fences, no extra keys."
-                    ),
+                    "content": self._narrate_line_system_prompt(),
                 },
                 {
                     "role": "user",
@@ -650,6 +623,53 @@ class GalgameLLMBackend:
         result = build_prompt_messages_with_metadata(operation, context, self._config)
         _PROMPT_METADATA.set(dict(result.metadata))
         return result.messages
+
+    def _narrate_line_system_prompt(self) -> str:
+        """ТЗ 5: системный промпт операции narrate_line (хот-релоад).
+
+        При активном кастомном промпте спутницы (user-configured, != default)
+        он ЗАМЕНЯЕТ встроенную TTS-нарраторскую инструкцию: именно этот вызов
+        в режиме agent формирует речь спутницы. JSON-контракт парсера
+        (ключ "narration") сохраняем служебным суффиксом, чтобы разбор
+        результата не сломался. Без кастомного промпта — исходная
+        инструкция.
+        """
+        override = get_agent_prompt_override()
+        if override:
+            return (
+                f"{override}\n\n"
+                "Output MUST be a JSON object with a single key \"narration\" whose "
+                "value is the speech-ready line (possibly empty). No markdown, "
+                "no code fences, no extra keys."
+            )
+        return (
+            "You are a Galgame dialogue TTS narrator. You receive raw OCR text "
+            "captured from a visual-novel dialogue box. Your job is to produce a "
+            "single line of CLEAN, SPEECH-READY dialogue for a text-to-speech "
+            "engine.\n\n"
+            "Rules:\n"
+            "1. DROP UI and system noise entirely. Never narrate menu buttons or "
+            "static chrome such as: Save, Load, Config, Settings, Auto, Skip, "
+            "History/Log, Backlog, Continue, Start, Volume, Name, dialogue-number "
+            "indicators, progress bars, watermark, or any short isolated "
+            "one/two-word button label that is clearly a UI element rather than a "
+            "character's speech.\n"
+            "2. Keep ONLY the actual spoken dialogue of the character(s). If the "
+            "input contains both a UI line and a real dialogue line, return only "
+            "the dialogue line.\n"
+            "3. If the dialogue is in ENGLISH (or any non-Russian language), "
+            "translate it into natural, lively, colloquial Russian that a "
+            "character would actually say. Keep tone, emotion and meaning. Do not "
+            "add a speaker name, commentary, quotation marks, markdown or "
+            "parentheses.\n"
+            "4. If the dialogue is already in Russian, return it verbatim (trim "
+            "leading/trailing whitespace and stray brackets), do not paraphrase.\n"
+            "5. If there is no real dialogue at all (only UI noise or empty "
+            "input), return an empty string for 'narration'.\n\n"
+            "Output MUST be a JSON object with a single key \"narration\" whose "
+            "value is the clean, speech-ready string (possibly empty). No markdown, "
+            "no code fences, no extra keys."
+        )
 
     def _parse_json_object(self, raw_text: str) -> dict[str, Any]:
         text = _strip_code_fences(raw_text)

@@ -5934,6 +5934,7 @@ function formatOcrWindowSelectionDetail(detail) {
     manual_target_active: uiT('ui.ocr.window.detail.manual_target_active', 'Ручная блокировка включена'),
     manual_target_exact: uiT('ui.ocr.window.detail.manual_target_exact', 'Совпадение с вручную заблокированным окном'),
     manual_target_rebound: uiT('ui.ocr.window.detail.manual_target_rebound', 'Ручное окно повторно привязано по сигнатуре'),
+    manual_target_unavailable: uiT('ui.ocr.window.detail.manual_target_unavailable', 'Ручное окно недоступно; ожидаем его возврата'),
     manual_target_unavailable_fallback_to_auto: uiT('ui.ocr.window.detail.manual_target_unavailable_fallback_to_auto', 'Ручное окно недоступно; заблокируйте окно снова'),
     waiting_for_manual_window_target: uiT('ui.ocr.window.detail.waiting_for_manual_window_target', 'Автообнаружение не удалось; вручную заблокируйте целевое OCR-окно'),
     auto_detect_needs_manual_fallback: uiT('ui.ocr.window.detail.auto_detect_needs_manual_fallback', 'Надежная автоцель не найдена; выберите окно игры вручную'),
@@ -8677,6 +8678,9 @@ document.getElementById('refreshBtn').addEventListener('click', async () => {
         force: true,
         silent: true,
       }).catch((error) => { console.error('[galgame] async action failed', error); });
+      refreshAgentPrompt({ silent: true }).catch((error) => {
+        console.error('[galgame] async action failed', error);
+      });
     }
     const windowsLoaded = loaded
       ? await refreshOcrWindowTargetsIfNeeded({
@@ -8695,6 +8699,113 @@ document.getElementById('refreshBtn').addEventListener('click', async () => {
     }
   });
 });
+// ---- Системный промпт спутницы (Режим Agent): чтение / edit / save / reset ----
+let agentPromptEditing = false;
+let agentPromptLastLoaded = '';
+
+function agentPromptState() {
+  const input = document.getElementById('agentPromptInput');
+  const editBtn = document.getElementById('agentPromptEditBtn');
+  const saveBtn = document.getElementById('agentPromptSaveBtn');
+  const cancelBtn = document.getElementById('agentPromptCancelBtn');
+  const resetBtn = document.getElementById('agentPromptResetBtn');
+  return { input, editBtn, saveBtn, cancelBtn, resetBtn };
+}
+
+function agentPromptSetButtonsState() {
+  const { input, editBtn, saveBtn, cancelBtn, resetBtn } = agentPromptState();
+  if (!input) return;
+  input.readOnly = !agentPromptEditing;
+  if (editBtn) editBtn.hidden = agentPromptEditing;
+  if (saveBtn) saveBtn.hidden = !agentPromptEditing;
+  if (cancelBtn) cancelBtn.hidden = !agentPromptEditing;
+  if (resetBtn) resetBtn.hidden = !agentPromptEditing;
+}
+
+async function refreshAgentPrompt({ silent = false } = {}) {
+  const { input } = agentPromptState();
+  if (!input) return;
+  if (agentPromptEditing) return; // не затираем ввод пользователя
+  const data = await safeCall('galgame_get_agent_prompt', {});
+  if (data && !data.degraded && typeof data.prompt === 'string') {
+    agentPromptLastLoaded = data.prompt;
+    input.value = data.prompt;
+  } else if (!silent) {
+    setFlash(uiT('ui.flash.agent_prompt_load_failed', 'Не удалось загрузить системный промпт спутницы.'), 'warning');
+  }
+}
+
+function initAgentPromptControls() {
+  const { input, editBtn, saveBtn, cancelBtn, resetBtn } = agentPromptState();
+  if (!input) return;
+  agentPromptSetButtonsState();
+  if (editBtn) {
+    editBtn.addEventListener('click', () => {
+      if (!window.confirm(uiT('ui.confirm.prompt_unlock', 'Разблокировать редактирование системного промпта спутницы?'))) {
+        return;
+      }
+      agentPromptEditing = true;
+      agentPromptSetButtonsState();
+      input.focus();
+    });
+  }
+  if (saveBtn) {
+    saveBtn.addEventListener('click', async () => {
+      const prompt = String(input.value || '').trim();
+      if (!prompt) {
+        setFlash(uiT('ui.flash.agent_prompt_empty', 'Текст промпта не может быть пустым.'), 'error');
+        return;
+      }
+      if (!window.confirm(uiT('ui.confirm.prompt_save', 'Применить новый промпт на лету? Изменение вступит в силу со следующего LLM-цикла.'))) {
+        return;
+      }
+      saveBtn.disabled = true;
+      try {
+        const data = await callPlugin('galgame_set_agent_prompt', { prompt });
+        agentPromptEditing = false;
+        agentPromptLastLoaded = String(data && data.prompt != null ? data.prompt : prompt);
+        input.value = agentPromptLastLoaded;
+        agentPromptSetButtonsState();
+        setFlash(uiT('ui.flash.agent_prompt_saved', 'Системный промпт спутницы обновлен.'), 'success');
+      } catch (error) {
+        setFlash(error instanceof Error ? error.message : String(error), 'error');
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+  }
+  if (cancelBtn) {
+    cancelBtn.addEventListener('click', () => {
+      agentPromptEditing = false;
+      input.value = agentPromptLastLoaded;
+      agentPromptSetButtonsState();
+    });
+  }
+  if (resetBtn) {
+    resetBtn.addEventListener('click', async () => {
+      if (!window.confirm(uiT('ui.confirm.prompt_reset', 'Вернуть стандартный заводской промпт спутницы?'))) {
+        return;
+      }
+      resetBtn.disabled = true;
+      try {
+        const data = await callPlugin('galgame_reset_agent_prompt', {});
+        agentPromptEditing = false;
+        agentPromptLastLoaded = String(data && data.prompt != null ? data.prompt : '');
+        input.value = agentPromptLastLoaded;
+        agentPromptSetButtonsState();
+        setFlash(uiT('ui.flash.agent_prompt_reset', 'Системный промпт сброшен к заводскому значению.'), 'success');
+      } catch (error) {
+        setFlash(error instanceof Error ? error.message : String(error), 'error');
+      } finally {
+        resetBtn.disabled = false;
+      }
+    });
+  }
+}
+
+initAgentPromptControls();
+refreshAgentPrompt({ silent: true });
+
 // ---- Сквозной trace-лог: тумблер / открыть лог / очистить ----
 function setTraceBusy(busy) {
   const toggle = document.getElementById('traceToggle');

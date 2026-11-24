@@ -684,6 +684,12 @@ class PollMixin:
                     status = "active"
                 status = "paused"
                 detail = "target_minimized"
+            elif self._capture_paused_reason == "target_not_foreground":
+                # ТЗ 2.3/3.1: потеря фокуса — тихая пауза, не сбой.
+                if status == "starting":
+                    status = "active"
+                status = "paused"
+                detail = "target_not_foreground"
             else:
                 if status == "starting":
                     status = "active"
@@ -732,6 +738,12 @@ class PollMixin:
                     status = "active"
                 status = "paused"
                 detail = "target_minimized"
+            elif self._capture_paused_reason == "target_not_foreground":
+                # ТЗ 2.3/3.1: потеря фокуса — тихая пауза вместо capture_failed.
+                if status == "starting":
+                    status = "active"
+                status = "paused"
+                detail = "target_not_foreground"
             else:
                 if status == "starting":
                     status = "active"
@@ -852,6 +864,28 @@ class PollMixin:
             str(self._config.ocr_reader_trigger_mode or "").strip().lower()
             == OCR_TRIGGER_MODE_AFTER_ADVANCE
         )
+        # ТЗ 2.3: вручную зафиксированное окно не на переднем плане при
+        # интервальном опросе — захват в паузе (0% CPU/GPU на захват, нет
+        # лог-спама «Сбой захвата»). Лёгкие IsWindow/GetForegroundWindow уже
+        # отработали в _prepare_window_inventory этого же тика
+        # (target.is_foreground). Окно свернуто — вообще вылетает из скана,
+        # таргет становится None и тик уйдёт в idle "waiting_for_valid_window".
+        # Режим after_advance не трогаем: клик по игре сам требует фокуса,
+        # PrintWindow-бэкенд умеет читать фоновое окно, а потери фокуса при
+        # срабатывании экранного бэкенда покрывает троттлинг паузы захвата
+        # (ТЗ 3.1) в _record_capture_error. Авто-режим (mode=auto) сохраняет
+        # прежнее фоновое поведение.
+        if (
+            self._manual_target.is_manual()
+            and not after_advance_trigger_mode
+            and not bool(getattr(target, "is_foreground", False))
+        ):
+            self._runtime.status = "paused"
+            self._runtime.detail = "target_not_foreground"
+            self._runtime.target_is_foreground = False
+            self._set_poll_completed(poll_started_at)
+            result.runtime = self._runtime.to_dict()
+            return result
         # Адаптивный троттлинг: пока окно игры не на переднем плане, а режим
         # триггера — обычный интервал, не дёргаем захват чаще, чем раз в
         # ocr_reader_background_poll_interval_seconds. Экономит CPU/GPU, не
@@ -1383,9 +1417,14 @@ class PollMixin:
             self._runtime.detail = "capture_backpressure"
             capture_attempted = False
         except _CaptureTimedOut as exc:
-            self._logger.warning("ocr_reader capture/OCR timed out: {}", exc)
             capture_error = True
             self._record_capture_error(now=now, error=exc)
+            # ТЗ 3.1: штатная пауза (фокус/сворачивание) — не warning-спам,
+            # одна строка в trace записана в _record_capture_error.
+            if self._capture_paused_reason:
+                self._logger.debug("ocr_reader capture/OCR timed out (paused): {}", exc)
+            else:
+                self._logger.warning("ocr_reader capture/OCR timed out: {}", exc)
             if not self._capture_paused_reason:
                 self._ocr_lang_detector.reset()
                 self._reset_aihong_menu_state()
@@ -1394,12 +1433,15 @@ class PollMixin:
                     self._ocr_lang_detector.reset(clear_switch_time=True)
                 result.warnings.append(f"ocr_reader capture timed out: {exc}")
         except Exception as exc:
-            self._logger.warning("ocr_reader capture/OCR failed: {}", exc)
             capture_error = True
             self._record_capture_error(now=now, error=exc)
+            if self._capture_paused_reason:
+                self._logger.debug("ocr_reader capture/OCR failed (paused): {}", exc)
+            else:
+                self._logger.warning("ocr_reader capture/OCR failed: {}", exc)
             if not self._capture_paused_reason:
-                # Guard: пауза из-за свёрнутого окна — не ошибка, ничего
-                # не сбрасываем и не спамим warnings.
+                # Guard: пауза из-за свёрнутого окна / потери фокуса — не
+                # ошибка, ничего не сбрасываем и не спамим warnings.
                 self._ocr_lang_detector.reset()
                 self._reset_aihong_menu_state()
                 if _should_discard_failed_session():

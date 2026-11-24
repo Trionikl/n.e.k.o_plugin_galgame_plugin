@@ -8670,7 +8670,7 @@ async def test_ocr_reader_manager_prefers_manual_target_and_rebinds_by_signature
 
 
 @pytest.mark.asyncio
-async def test_ocr_reader_manager_auto_prefers_memory_reader_target_over_stale_manual_target(
+async def test_ocr_reader_manager_manual_target_kept_over_memory_reader_target(
     tmp_path: Path,
     ocr_runtime_root: Path,
 ) -> None:
@@ -8725,16 +8725,18 @@ async def test_ocr_reader_manager_auto_prefers_memory_reader_target_over_stale_m
         },
     )
 
-    assert capture_backend.capture_calls[0][0] == current_memory_window.hwnd
-    assert result.runtime["process_name"] == current_memory_window.process_name
-    assert result.runtime["target_selection_mode"] == "auto"
-    assert result.runtime["target_selection_detail"] == "manual_target_overridden_by_memory_reader_pid"
-    assert manager.current_window_target()["mode"] == "auto"
-    assert manager.current_window_target()["window_key"] == ""
+    # ТЗ 2.1: вручную зафиксированное окно переопределяет Memory Reader —
+    # захват идёт по ручному таргету, а не по процессу memory reader.
+    assert capture_backend.capture_calls[0][0] == stale_manual_window.hwnd
+    assert result.runtime["process_name"] == stale_manual_window.process_name
+    assert result.runtime["target_selection_mode"] == "manual"
+    assert result.runtime["target_selection_detail"] == "manual_target_exact"
+    assert manager.current_window_target()["mode"] == "manual"
+    assert manager.current_window_target()["window_key"] == stale_manual_window.window_key
 
 
 @pytest.mark.asyncio
-async def test_ocr_reader_manager_auto_does_not_fall_back_to_stale_manual_when_memory_target_missing(
+async def test_ocr_reader_manager_manual_target_kept_when_memory_target_missing(
     tmp_path: Path,
     ocr_runtime_root: Path,
 ) -> None:
@@ -8783,12 +8785,14 @@ async def test_ocr_reader_manager_auto_does_not_fall_back_to_stale_manual_when_m
         },
     )
 
-    assert capture_backend.capture_calls == []
-    assert result.runtime["status"] == "idle"
-    assert result.runtime["detail"] == "waiting_for_valid_window"
-    assert result.runtime["target_selection_detail"] == "manual_target_overridden_by_memory_reader_unavailable"
-    assert manager.current_window_target()["mode"] == "auto"
-    assert manager.current_window_target()["window_key"] == ""
+    # ТЗ 2.1: ручная блокировка окна не сбрасывается, даже если цель
+    # Memory Reader пропала — тик идёт по ручному таргету.
+    assert capture_backend.capture_calls[0][0] == stale_manual_window.hwnd
+    assert result.runtime["process_name"] == stale_manual_window.process_name
+    assert result.runtime["target_selection_mode"] == "manual"
+    assert result.runtime["target_selection_detail"] == "manual_target_exact"
+    assert manager.current_window_target()["mode"] == "manual"
+    assert manager.current_window_target()["window_key"] == stale_manual_window.window_key
 
 
 @pytest.mark.asyncio

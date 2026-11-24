@@ -25,6 +25,17 @@ from .ocr_chrome_noise import (
 
 SCREEN_UI_ELEMENT_LIMIT = 10
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+# Строка-таймстемп сохранения («12:30», «23:45:07», «2026-01-12 12:30»,
+# «12.01.2026») — содержит двоеточие, но это время слота, а не «Спикер: текст».
+# Используется speaker-guard в _looks_like_save_load, чтобы часы не маскировали
+# живые реплики и наоборот.
+_TIMESTAMP_LINE_RE = re.compile(
+    r"^\s*(?:"
+    r"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(\s+\d{1,2}:\d{2}(?::\d{2})?)?"
+    r"|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}(\s+\d{1,2}:\d{2}(?::\d{2})?)?"
+    r"|\d{1,2}:\d{2}(:\d{2})?"
+    r")\s*$"
+)
 
 
 def _coerce_ocr_regions(
@@ -269,13 +280,31 @@ def _looks_like_save_load(
     normalized_lines: list[str],
     joined: str,
 ) -> bool:
+    # ТЗ 4.1: русские стоп-слова («сохранить», «загрузить», месяцы, дни
+    # недели) могут попасть в живой диалог. Настоящий экран сохранения всегда
+    # даёт МНОЖЕСТВО стоп-слов (>= 3 строки со слотами/датами/кнопками), тогда
+    # как диалог, который просто один раз упомянул «сохранить» или название
+    # месяца, даёт save_hits <= 2. Если таких маркеров мало (<= 2) и при этом
+    # кандидат состоит из >= 2 реплик «Спикер: текст» — это диалог/бэклог, а не
+    # меню сохранения: не классифицируем как save_load. Строки-таймстемпы
+    # («12:30», «Слот 1: 12:30») содержат двоеточие, но это время слота, а не
+    # спикер — их отдельно исключаем из счёта реплик (_TIMESTAMP_LINE_RE).
+    if save_hits <= 2:
+        speaker_like = 0
+        for line in normalized_lines:
+            if _TIMESTAMP_LINE_RE.match(line):
+                continue
+            if _DIALOGUE_COLON_RE.match(line) or _SPEAKER_QUOTE_RE.match(line):
+                speaker_like += 1
+        if speaker_like >= 2:
+            return False
     if save_hits >= 3:
         return True
     if save_hits >= 2 and title_hits < 2 and config_hits < 2:
         return True
-    if save_hits >= 1 and title_hits == 0 and any(token in joined for token in ("slot", "page", "スロット", "ページ")):
+    if save_hits >= 1 and title_hits == 0 and any(token in joined for token in ("slot", "page", "スロット", "ページ", "слот")):
         return True
-    if save_hits >= 1 and title_hits == 0 and any("slot" in line or "存档" in line or "存檔" in line for line in normalized_lines):
+    if save_hits >= 1 and title_hits == 0 and any("slot" in line or "存档" in line or "存檔" in line or "слот" in line for line in normalized_lines):
         return True
     return False
 

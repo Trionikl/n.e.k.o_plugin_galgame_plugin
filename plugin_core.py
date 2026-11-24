@@ -27,6 +27,7 @@ from plugin.sdk.plugin import (
 from plugin.sdk.plugin import plugin_entry as plugin_entry
 from plugin.sdk.plugin import tr as tr
 
+from .agent_prompt_config import get_agent_prompt_config as _get_agent_prompt_config
 from .character_profile import CharacterProfileManager
 from .dependency_status import (
     infer_inspection_failed_dependencies,
@@ -144,6 +145,7 @@ from .plugin_entries.galgame_continue_auto_advance import _GalgameContinueAutoAd
 from .plugin_entries.galgame_download_rapidocr_models import _GalgameDownloadRapidocrModelsMixin
 from .plugin_entries.galgame_evaluate_ocr_screen_awareness_model import _GalgameEvaluateOcrScreenAwarenessModelMixin
 from .plugin_entries.galgame_explain_line import _GalgameExplainLineMixin
+from .plugin_entries.galgame_get_agent_prompt import _GalgameGetAgentPromptMixin
 from .plugin_entries.galgame_get_character_list import _GalgameGetCharacterListMixin
 from .plugin_entries.galgame_get_character_profile import _GalgameGetCharacterProfileMixin
 from .plugin_entries.galgame_get_history import _GalgameGetHistoryMixin
@@ -160,7 +162,9 @@ from .plugin_entries.galgame_list_memory_reader_processes import _GalgameListMem
 from .plugin_entries.galgame_list_ocr_windows import _GalgameListOcrWindowsMixin
 from .plugin_entries.galgame_log_trace import _GalgameLogTraceMixin
 from .plugin_entries.galgame_open_ui import _GalgameOpenUiMixin
+from .plugin_entries.galgame_reset_agent_prompt import _GalgameResetAgentPromptMixin
 from .plugin_entries.galgame_rollback_ocr_capture_profile import _GalgameRollbackOcrCaptureProfileMixin
+from .plugin_entries.galgame_set_agent_prompt import _GalgameSetAgentPromptMixin
 from .plugin_entries.galgame_set_character_mode import _GalgameSetCharacterModeMixin
 from .plugin_entries.galgame_set_llm_vision import _GalgameSetLlmVisionMixin
 from .plugin_entries.galgame_set_memory_reader_target import _GalgameSetMemoryReaderTargetMixin
@@ -286,6 +290,7 @@ class GalgamePlugin(
     _GalgameDownloadRapidocrModelsMixin,
     _GalgameEvaluateOcrScreenAwarenessModelMixin,
     _GalgameExplainLineMixin,
+    _GalgameGetAgentPromptMixin,
     _GalgameGetCharacterListMixin,
     _GalgameGetCharacterProfileMixin,
     _GalgameGetHistoryMixin,
@@ -302,7 +307,9 @@ class GalgamePlugin(
     _GalgameListOcrWindowsMixin,
     _GalgameLogTraceMixin,
     _GalgameOpenUiMixin,
+    _GalgameResetAgentPromptMixin,
     _GalgameRollbackOcrCaptureProfileMixin,
+    _GalgameSetAgentPromptMixin,
     _GalgameSetCharacterModeMixin,
     _GalgameSetLlmVisionMixin,
     _GalgameSetOcrCaptureEnabledMixin,
@@ -2522,6 +2529,30 @@ class GalgamePlugin(
 
         self._apply_config_overrides_from_store()
 
+        # ТЗ 5: управляемый системный промпт спутницы (Режим Agent).
+        # Подтягиваем сохранённый текст из data-dir в синглтон; LLM-слой
+        # читает его на каждом вызове — хот-релоад без перезапуска.
+        # Оборачиваем максимально широкой защитой: лёгкие тестовые фасады
+        # (SimpleNamespace) могут не иметь data_path/logger — промпт просто
+        # останется заводским.
+        try:
+            _prompt_config = _get_agent_prompt_config()
+            try:
+                _prompt_data_path = self.data_path("agent_prompt.txt")
+            except Exception:
+                _prompt_data_path = None
+            _prompt_config.initialize(_prompt_data_path)
+        except Exception as exc:
+            try:
+                _log_plugin_noncritical(
+                    self.logger,
+                    "warning",
+                    "galgame agent prompt config init failed (default applied): {}",
+                    exc,
+                )
+            except Exception:
+                pass
+
     def _get_character_profile_manager(self) -> CharacterProfileManager:
         if self._character_profile_manager is None:
             manager_cls = _package_public_attr("CharacterProfileManager", CharacterProfileManager)
@@ -3360,6 +3391,20 @@ class GalgamePlugin(
                 )
                 self._state.ocr_window_target = json_copy(window_target)
                 self._ocr_reader_manager.update_window_target(window_target)
+                # ТЗ 2.2: ручное окно восстановлено из конфига — подтверждаем в
+                # trace-логе, чтобы пользователь видел, что таргет жив после
+                # рестарта.
+                _trace_log_write(
+                    "TARGET",
+                    f"Ручной таргет восстановлен из конфига: "
+                    f"{window_target.get('process_name', '?')} "
+                    f"({window_target.get('window_key', '?')})",
+                    {
+                        "process_name": window_target.get("process_name", ""),
+                        "window_key": window_target.get("window_key", ""),
+                        "mode": window_target.get("mode", ""),
+                    },
+                )
             except Exception as exc:
                 _log_plugin_noncritical(self.logger, "warning", "galgame restore last ocr window target failed: {}", exc)
 

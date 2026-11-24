@@ -257,6 +257,8 @@ class CaptureMixin:
 
 
     def _record_capture_geometry(self, extraction: OcrExtractionResult) -> None:
+        # ТЗ 3.1: успешный кадр = окно снова активно → снятие паузы с логом.
+        self._record_capture_success()
         self._last_capture_source_size = dict(extraction.source_size or {})
         self._last_capture_rect = dict(extraction.capture_rect or {})
         self._last_capture_window_rect = dict(extraction.window_rect or {})
@@ -281,9 +283,30 @@ class CaptureMixin:
                 except Exception:
                     pass
             return
+        if (
+            "target_not_foreground_for_screen_capture" in err_str
+            or "foreground_changed_during_screen_capture" in err_str
+        ):
+            # ТЗ 3.1: потеря фокуса — штатная пауза, а не сбой. Пишем одну
+            # строку при переходе из активного состояния, дальше молчим до
+            # возврата окна (резюм-лог в _record_capture_success).
+            if self._capture_paused_reason != "target_not_foreground":
+                self._capture_paused_reason = "target_not_foreground"
+                try:
+                    _trace_log_write(
+                        "CAPTURE",
+                        "Захват приостановлен: целевое окно потеряло фокус или свернуто",
+                        {"reason": "target_not_foreground", "status": "paused"},
+                    )
+                except Exception:
+                    pass
+            return
         if self._capture_paused_reason:
-            # Окно развернули обратно: сбрасываем паузу без trace-шума.
+            # Окно развернули/вернули в фокус: пауза снята.
+            resumed = self._capture_paused_reason
             self._capture_paused_reason = ""
+            if resumed == "target_not_foreground":
+                self._log_capture_resumed()
         if err_str != self._last_capture_error:
             self._last_capture_error = err_str
             try:
@@ -294,6 +317,22 @@ class CaptureMixin:
                 )
             except Exception:
                 pass
+
+    def _log_capture_resumed(self) -> None:
+        try:
+            _trace_log_write(
+                "CAPTURE",
+                "Захват возобновлен: целевое окно активно",
+                {"status": "active"},
+            )
+        except Exception:
+            pass
+
+    def _record_capture_success(self) -> None:
+        """Успешный кадр: если пауза по фокусу ещё висит — снимаем с логом."""
+        if self._capture_paused_reason == "target_not_foreground":
+            self._capture_paused_reason = ""
+            self._log_capture_resumed()
 
 
     @staticmethod

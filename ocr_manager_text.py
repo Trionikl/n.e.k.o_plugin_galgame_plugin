@@ -42,6 +42,23 @@ from .screen_classifier import (
     classify_screen_from_ocr,
     normalize_screen_type,
 )
+from ._stage_keywords import _SAVE_LOAD_KEYWORDS as _SAVE_LOAD_KEYWORDS
+
+
+def _menu_has_save_load_markers(raw_text: str) -> bool:
+    """ТЗ 4.1: menu-экран, содержащий маркеры сохранения/загрузки (слоты,
+    «Загрузить», «Синхронизация», месяцы/дни недели, таймстемпы) — это системное
+    меню слотов, а не choice-меню с репликами. Таковые блокируются от озвучки.
+    Обычное choice-меню («1. Save her. / 2. Leave.») маркеров не даёт и остаётся.
+    """
+    text = normalize_text(str(raw_text or ""))
+    if not text:
+        return False
+    normalized = text.casefold()
+    # >= 2 разных маркера из стоп-списка = явное меню сохранения/загрузки.
+    # Меньше — держим как menu (возможны choice-реплики с инглиш-токенами).
+    hits = sum(1 for keyword in _SAVE_LOAD_KEYWORDS if keyword in normalized)
+    return hits >= 2
 
 try:
     from PIL import Image as _PIL_IMAGE_MODULE
@@ -308,6 +325,17 @@ class DialoguePipeline:
                 ),
             }
             return False
+        # ТЗ 4.1: menu-экран с маркерами сохранения/загрузки (слоты,
+        # «Загрузить», таймстемпы) — системное меню, блокируем от озвучки и
+        # LLM-конвейеров. Обычное choice-меню без таких маркеров не трогаем.
+        if screen_type == OCR_CAPTURE_PROFILE_STAGE_MENU and _menu_has_save_load_markers(
+            raw_text
+        ):
+            classification.debug = {
+                **dict(classification.debug or {}),
+                "skip_dialogue_reason": "save_menu_markers",
+            }
+            return True
         return screen_type in {
             OCR_CAPTURE_PROFILE_STAGE_TITLE,
             OCR_CAPTURE_PROFILE_STAGE_SAVE_LOAD,
