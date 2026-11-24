@@ -4746,6 +4746,7 @@ function renderStatus(status) {
   syncSettingsValue('ocrTriggerModeSelect', status.ocr_reader_trigger_mode || 'interval');
   syncSettingsChecked('llmVisionToggle', Boolean(status.llm_vision_enabled));
   syncSettingsChecked('fastLoopToggle', Boolean(status.ocr_fast_loop_enabled));
+  syncAdvancedSettingsFromStatus(status);
   const llmVisionMaxInput = document.getElementById('llmVisionMaxImagePxInput');
   if (llmVisionMaxInput && !shouldPreserveSettingsControls()) {
     llmVisionMaxInput.value = String(Number(status.llm_vision_max_image_px || 768));
@@ -8805,6 +8806,254 @@ function initAgentPromptControls() {
 
 initAgentPromptControls();
 refreshAgentPrompt({ silent: true });
+
+// ---- Расширенные настройки: режим игры / умное чтение / LLM-роутинг / фильтр меню ----
+const ADVANCED_NUMBER_FIELDS = [
+  { id: 'smartReadingDebounceInput', min: 0, max: 30 },
+  { id: 'smartReadingResendInput', min: 0, max: 300 },
+  { id: 'smartReadingLlmTimeoutInput', min: 0, max: 300 },
+  { id: 'smartReadingEdgeTtsTimeoutInput', min: 0, max: 120 },
+  { id: 'pureMenuGateMaxLinesInput', min: 1, max: 50, integer: true },
+  { id: 'pureMenuGateMinMatchRatioInput', min: 0, max: 1 },
+];
+
+function readAdvancedNumber(id, { min, max, integer = false } = {}) {
+  const el = document.getElementById(id);
+  if (!el) return null;
+  const raw = String(el.value || '').replace(',', '.').trim();
+  if (!raw) return null;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return NaN;
+  return integer ? Math.round(parsed) : parsed;
+}
+
+function syncAdvancedSettingsFromStatus(status = {}) {
+  if (!status || typeof status !== 'object') return;
+  if (shouldPreserveSettingsControls()) return;
+  // Режим игры
+  const gameMode = String(status.game_mode || 'novel');
+  const novelRadio = document.getElementById('gameModeNovel');
+  const hotkeyRadio = document.getElementById('gameModeHotkey3d');
+  if (novelRadio) novelRadio.checked = gameMode !== 'hotkey_3d';
+  if (hotkeyRadio) hotkeyRadio.checked = gameMode === 'hotkey_3d';
+  const hotkeyInput = document.getElementById('hotkey3dComboInput');
+  if (hotkeyInput && status.hotkey_3d_combo) hotkeyInput.value = status.hotkey_3d_combo;
+  // Умное чтение
+  const smart = status.smart_reading || {};
+  const smartMap = {
+    smartReadingDebounceInput: smart.debounce_seconds,
+    smartReadingResendInput: smart.resend_interval_seconds,
+    smartReadingLlmTimeoutInput: smart.llm_timeout_seconds,
+    smartReadingEdgeTtsTimeoutInput: smart.edge_tts_first_chunk_timeout_seconds,
+  };
+  Object.entries(smartMap).forEach(([id, value]) => {
+    const el = document.getElementById(id);
+    if (el && Number.isFinite(Number(value)) && value != null) el.value = String(value);
+  });
+  // LLM-роутинг
+  const routing = status.llm_routing || {};
+  const slot1 = routing.slot1 || {};
+  const slot2 = routing.slot2 || {};
+  const routingMap = {
+    llmSlot1ProviderInput: slot1.provider,
+    llmSlot1ModelInput: slot1.model,
+    llmSlot1ApiKeyEnvInput: slot1.api_key_env,
+    llmSlot2ProviderInput: slot2.provider,
+    llmSlot2ModelInput: slot2.model,
+    llmSlot2ApiKeyEnvInput: slot2.api_key_env,
+  };
+  Object.entries(routingMap).forEach(([id, value]) => {
+    const el = document.getElementById(id);
+    if (el && typeof value === 'string' && value) el.value = value;
+  });
+  const fallbackToggle = document.getElementById('llmAutoFallbackToggle');
+  if (fallbackToggle && typeof routing.auto_fallback_on_429 === 'boolean') {
+    fallbackToggle.checked = routing.auto_fallback_on_429;
+  }
+  updateLlmRoutingBadge(routing);
+  // Фильтр системных меню
+  const gate = status.pure_menu_gate || {};
+  const gateToggle = document.getElementById('pureMenuGateEnabledInput');
+  if (gateToggle && typeof gate.enabled === 'boolean') gateToggle.checked = gate.enabled;
+  const stopRu = document.getElementById('pureMenuGateStopwordsRuInput');
+  if (stopRu && Array.isArray(gate.stopwords_ru)) stopRu.value = gate.stopwords_ru.join(', ');
+  const stopEn = document.getElementById('pureMenuGateStopwordsEnInput');
+  if (stopEn && Array.isArray(gate.stopwords_en)) stopEn.value = gate.stopwords_en.join(', ');
+  const gateMap = {
+    pureMenuGateMaxLinesInput: gate.max_lines,
+    pureMenuGateMinMatchRatioInput: gate.min_match_ratio,
+  };
+  Object.entries(gateMap).forEach(([id, value]) => {
+    const el = document.getElementById(id);
+    if (el && Number.isFinite(Number(value)) && value != null) el.value = String(value);
+  });
+}
+
+function updateLlmRoutingBadge(routing = {}) {
+  const badge = document.getElementById('llmRoutingBadge');
+  if (!badge) return;
+  const auto = Boolean(routing.auto_fallback_on_429);
+  const activeSlot = Number(routing.active_slot || 1);
+  const fallbackActive = Boolean(routing.fallback_active);
+  let key;
+  let className;
+  if (!auto) {
+    key = 'ui.llm_routing.badge_fallback_off';
+    className = 'badge-fallback-off';
+  } else if (fallbackActive || activeSlot === 2) {
+    const count = Number(routing.fallback_count || 0);
+    key = 'ui.llm_routing.badge_slot2';
+    className = 'badge-slot2';
+    badge.textContent = `${uiT(key, 'Слот 2 активен (фоллбек)')}${count > 0 ? ` · ${count}×` : ''}`;
+    badge.hidden = false;
+    badge.classList.remove('badge-slot1', 'badge-fallback-off');
+    badge.classList.add(className);
+    return;
+  } else {
+    key = 'ui.llm_routing.badge_slot1';
+    className = 'badge-slot1';
+  }
+  badge.textContent = uiT(key, key === 'ui.llm_routing.badge_slot1' ? 'Слот 1 активен' : 'Авто-фоллбек выключен');
+  badge.hidden = false;
+  badge.classList.remove('badge-slot1', 'badge-slot2', 'badge-fallback-off');
+  badge.classList.add(className);
+}
+
+async function saveGameMode() {
+  const selected = document.querySelector('input[name="gameModeSelect"]:checked');
+  const gameMode = selected ? selected.value : 'novel';
+  const comboRaw = String(document.getElementById('hotkey3dComboInput')?.value || '').trim();
+  try {
+    await callPlugin('galgame_set_game_mode', {
+      game_mode: gameMode,
+      hotkey_3d_combo: comboRaw || undefined,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const invalidCombo = /invalid hotkey_3d_combo/i.test(message);
+    setFlash(invalidCombo
+      ? uiT('ui.flash.invalid_hotkey_combo', 'Неверный формат хоткея (пример: ctrl+shift+s)')
+      : message, 'error');
+    return;
+  }
+  setFlash(uiT('ui.flash.game_mode_saved', 'Режим игры применён'), 'success');
+  await refreshAll({ preserveFlash: true });
+}
+
+async function saveSmartReading() {
+  const fields = [
+    ['debounce_seconds', 'smartReadingDebounceInput'],
+    ['resend_interval_seconds', 'smartReadingResendInput'],
+    ['llm_timeout_seconds', 'smartReadingLlmTimeoutInput'],
+    ['edge_tts_first_chunk_timeout_seconds', 'smartReadingEdgeTtsTimeoutInput'],
+  ];
+  const args = {};
+  for (const [argName, id] of fields) {
+    const spec = ADVANCED_NUMBER_FIELDS.find((f) => f.id === id);
+    const value = readAdvancedNumber(id, spec);
+    if (value === null) continue;
+    if (!Number.isFinite(value) || value < spec.min || value > spec.max) {
+      setFlash(uiT('ui.flash.invalid_advanced_number', 'Неверное число или значение вне диапазона'), 'error');
+      return;
+    }
+    args[argName] = value;
+  }
+  if (!Object.keys(args).length) return;
+  try {
+    await callPlugin('galgame_set_reading_debounce', args);
+    setFlash(uiT('ui.flash.advanced_settings_saved', 'Расширенные настройки сохранены'), 'success');
+    await refreshAll({ preserveFlash: true });
+  } catch (error) {
+    setFlash(error instanceof Error ? error.message : String(error), 'error');
+  }
+}
+
+async function saveLlmRouting() {
+  const args = {};
+  const map = [
+    ['slot1_provider', 'llmSlot1ProviderInput'],
+    ['slot1_model', 'llmSlot1ModelInput'],
+    ['slot1_api_key_env', 'llmSlot1ApiKeyEnvInput'],
+    ['slot2_provider', 'llmSlot2ProviderInput'],
+    ['slot2_model', 'llmSlot2ModelInput'],
+    ['slot2_api_key_env', 'llmSlot2ApiKeyEnvInput'],
+  ];
+  for (const [argName, id] of map) {
+    const el = document.getElementById(id);
+    if (el && el.value.trim()) args[argName] = el.value.trim();
+  }
+  const fallback = document.getElementById('llmAutoFallbackToggle');
+  if (fallback) args.auto_fallback_on_429 = Boolean(fallback.checked);
+  try {
+    await callPlugin('galgame_set_llm_routing', args);
+    setFlash(uiT('ui.flash.advanced_settings_saved', 'Расширенные настройки сохранены'), 'success');
+    await refreshAll({ preserveFlash: true });
+  } catch (error) {
+    setFlash(error instanceof Error ? error.message : String(error), 'error');
+  }
+}
+
+async function savePureMenuGate() {
+  const args = {
+    enabled: Boolean(document.getElementById('pureMenuGateEnabledInput')?.checked),
+  };
+  const stopRu = String(document.getElementById('pureMenuGateStopwordsRuInput')?.value || '');
+  const stopEn = String(document.getElementById('pureMenuGateStopwordsEnInput')?.value || '');
+  if (stopRu.trim()) args.stopwords_ru = stopRu.split(',').map((s) => s.trim()).filter(Boolean);
+  if (stopEn.trim()) args.stopwords_en = stopEn.split(',').map((s) => s.trim()).filter(Boolean);
+  for (const [argName, id, spec] of [
+    ['max_lines', 'pureMenuGateMaxLinesInput', { min: 1, max: 50, integer: true }],
+    ['min_match_ratio', 'pureMenuGateMinMatchRatioInput', { min: 0, max: 1 }],
+  ]) {
+    const value = readAdvancedNumber(id, spec);
+    if (value === null) continue;
+    if (!Number.isFinite(value) || value < spec.min || value > spec.max) {
+      setFlash(uiT('ui.flash.invalid_advanced_number', 'Неверное число или значение вне диапазона'), 'error');
+      return;
+    }
+    args[argName] = value;
+  }
+  try {
+    await callPlugin('galgame_set_pure_menu_gate', args);
+    setFlash(uiT('ui.flash.advanced_settings_saved', 'Расширенные настройки сохранены'), 'success');
+    await refreshAll({ preserveFlash: true });
+  } catch (error) {
+    setFlash(error instanceof Error ? error.message : String(error), 'error');
+  }
+}
+
+function initAdvancedSettingsControls() {
+  const gameModeBtn = document.getElementById('gameModeSaveBtn');
+  if (gameModeBtn) {
+    gameModeBtn.addEventListener('click', () => {
+      withButtonPending(gameModeBtn, uiT('ui.pending.saving', 'Сохранение...'), saveGameMode)
+        .catch((error) => console.error('[galgame] advanced save failed', error));
+    });
+  }
+  const smartBtn = document.getElementById('smartReadingSaveBtn');
+  if (smartBtn) {
+    smartBtn.addEventListener('click', () => {
+      withButtonPending(smartBtn, uiT('ui.pending.saving', 'Сохранение...'), saveSmartReading)
+        .catch((error) => console.error('[galgame] advanced save failed', error));
+    });
+  }
+  const routingBtn = document.getElementById('llmRoutingSaveBtn');
+  if (routingBtn) {
+    routingBtn.addEventListener('click', () => {
+      withButtonPending(routingBtn, uiT('ui.pending.saving', 'Сохранение...'), saveLlmRouting)
+        .catch((error) => console.error('[galgame] advanced save failed', error));
+    });
+  }
+  const gateBtn = document.getElementById('pureMenuGateSaveBtn');
+  if (gateBtn) {
+    gateBtn.addEventListener('click', () => {
+      withButtonPending(gateBtn, uiT('ui.pending.saving', 'Сохранение...'), savePureMenuGate)
+        .catch((error) => console.error('[galgame] advanced save failed', error));
+    });
+  }
+}
+
+initAdvancedSettingsControls();
 
 // ---- Сквозной trace-лог: тумблер / открыть лог / очистить ----
 function setTraceBusy(busy) {

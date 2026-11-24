@@ -396,6 +396,151 @@
                   </div>
                 </section>
 
+                <details id="advancedSettingsDetails" class="plugin-control-card plugin-control-card-wide advanced-settings-accordion">
+                  <summary class="plugin-control-card-head advanced-settings-summary">
+                    <div>
+                      <p class="list-kicker">Advanced</p>
+                      <h3 data-i18n="ui.settings.advanced.title">Расширенные настройки</h3>
+                    </div>
+                    <span class="advanced-settings-chevron" aria-hidden="true">▾</span>
+                  </summary>
+                  <div class="plugin-control-card-body advanced-settings-body">
+                    <section class="advanced-settings-group" aria-labelledby="advancedGameModeTitle">
+                      <div class="advanced-settings-group-head">
+                        <h4 id="advancedGameModeTitle" data-i18n="ui.game_mode.title">Режим игры</h4>
+                        <small class="field-note" data-i18n="ui.game_mode.desc">novel — OCR по окну; hotkey 3D — захват всего экрана по глобальному хоткею.</small>
+                      </div>
+                      <div class="advanced-settings-row">
+                        <label class="field radio-field">
+                          <input type="radio" name="gameModeSelect" id="gameModeNovel" value="novel" checked>
+                          <span data-i18n="ui.game_mode.novel">Новелла (OCR по окну)</span>
+                        </label>
+                        <label class="field radio-field">
+                          <input type="radio" name="gameModeSelect" id="gameModeHotkey3d" value="hotkey_3d">
+                          <span data-i18n="ui.game_mode.hotkey_3d">Hotkey 3D (захват по хоткею)</span>
+                        </label>
+                      </div>
+                      <div class="advanced-settings-row">
+                        <label class="field">
+                          <span data-i18n="ui.game_mode.hotkey">Комбо хоткея</span>
+                          <input id="hotkey3dComboInput" type="text" value="ctrl+shift+s" autocomplete="off" spellcheck="false">
+                          <small class="field-note" data-i18n="ui.game_mode.hotkey_note_3d">Формат: ctrl+shift+s. Применяется сразу после сохранения.</small>
+                        </label>
+                        <button id="gameModeSaveBtn" class="secondary" type="button" data-i18n="ui.button.save">Сохранить</button>
+                      </div>
+                    </section>
+
+                    <section class="advanced-settings-group" aria-labelledby="advancedSmartReadingTitle">
+                      <div class="advanced-settings-group-head">
+                        <h4 id="advancedSmartReadingTitle" data-i18n="ui.smart_reading.title">Умное чтение</h4>
+                        <small class="field-note" data-i18n="ui.smart_reading.desc">Стабильный текст → LLM → потоковая озвучка; barge-in по новой реплике.</small>
+                      </div>
+                      <div class="advanced-settings-grid">
+                        <label class="field">
+                          <span data-i18n="ui.smart_reading.debounce">Дебаунс (сек)</span>
+                          <input id="smartReadingDebounceInput" type="number" min="0" max="30" step="0.1" value="1.5">
+                          <small class="field-note" data-i18n="ui.smart_reading.debounce_note">Текст стабилен столько — начинаем читать.</small>
+                        </label>
+                        <label class="field">
+                          <span data-i18n="ui.smart_reading.resend">Повторная отправка (сек)</span>
+                          <input id="smartReadingResendInput" type="number" min="0" max="300" step="1" value="10">
+                        </label>
+                        <label class="field">
+                          <span data-i18n="ui.smart_reading.llm_timeout">Таймаут LLM (сек)</span>
+                          <input id="smartReadingLlmTimeoutInput" type="number" min="0" max="300" step="1" value="30">
+                          <small class="field-note" data-i18n="ui.smart_reading.llm_timeout_note">Таймаут — читаем исходный текст.</small>
+                        </label>
+                        <label class="field">
+                          <span data-i18n="ui.smart_reading.edge_tts_timeout">Edge-TTS 1-й чанк (сек)</span>
+                          <input id="smartReadingEdgeTtsTimeoutInput" type="number" min="0" max="120" step="1" value="8">
+                        </label>
+                      </div>
+                      <div class="advanced-settings-row">
+                        <button id="smartReadingSaveBtn" class="secondary" type="button" data-i18n="ui.button.save">Сохранить</button>
+                      </div>
+                    </section>
+
+                    <section class="advanced-settings-group" aria-labelledby="advancedLlmRoutingTitle">
+                      <div class="advanced-settings-group-head">
+                        <h4 id="advancedLlmRoutingTitle" data-i18n="ui.llm_routing.title">LLM-роутинг</h4>
+                        <span id="llmRoutingBadge" class="llm-routing-badge badge-slot1" hidden></span>
+                      </div>
+                      <small class="field-note" data-i18n="ui.llm_routing.desc">Основной + резервный слот; авто-фоллбек при 429/таймауте.</small>
+                      <div class="advanced-settings-grid advanced-settings-grid-2col">
+                        <div class="llm-slot-editor" aria-labelledby="llmSlot1Title">
+                          <p class="list-kicker" id="llmSlot1Title" data-i18n="ui.llm_routing.slot1">Слот 1 (основной)</p>
+                          <label class="field">
+                            <span data-i18n="ui.llm_routing.provider">Провайдер</span>
+                            <input id="llmSlot1ProviderInput" type="text" value="gemini" autocomplete="off" spellcheck="false">
+                          </label>
+                          <label class="field">
+                            <span data-i18n="ui.llm_routing.model">Модель</span>
+                            <input id="llmSlot1ModelInput" type="text" value="gemini-3.5-flash-lite" autocomplete="off" spellcheck="false">
+                          </label>
+                          <label class="field">
+                            <span data-i18n="ui.llm_routing.api_key_env">API-ключ (имя env)</span>
+                            <input id="llmSlot1ApiKeyEnvInput" type="text" value="GOOGLE_API_KEY" autocomplete="off" spellcheck="false">
+                          </label>
+                        </div>
+                        <div class="llm-slot-editor" aria-labelledby="llmSlot2Title">
+                          <p class="list-kicker" id="llmSlot2Title" data-i18n="ui.llm_routing.slot2">Слот 2 (резервный)</p>
+                          <label class="field">
+                            <span data-i18n="ui.llm_routing.provider">Провайдер</span>
+                            <input id="llmSlot2ProviderInput" type="text" value="gemini" autocomplete="off" spellcheck="false">
+                          </label>
+                          <label class="field">
+                            <span data-i18n="ui.llm_routing.model">Модель</span>
+                            <input id="llmSlot2ModelInput" type="text" value="gemini-3.1-flash-lite" autocomplete="off" spellcheck="false">
+                          </label>
+                          <label class="field">
+                            <span data-i18n="ui.llm_routing.api_key_env">API-ключ (имя env)</span>
+                            <input id="llmSlot2ApiKeyEnvInput" type="text" value="GOOGLE_API_KEY" autocomplete="off" spellcheck="false">
+                          </label>
+                        </div>
+                      </div>
+                      <label class="field checkbox-field plugin-control-toggle">
+                        <input id="llmAutoFallbackToggle" type="checkbox" checked>
+                        <span data-i18n="ui.llm_routing.auto_fallback">Авто-фоллбек на слот 2 при 429/таймауте</span>
+                      </label>
+                      <div class="advanced-settings-row">
+                        <button id="llmRoutingSaveBtn" class="secondary" type="button" data-i18n="ui.button.save">Сохранить</button>
+                      </div>
+                    </section>
+
+                    <section class="advanced-settings-group" aria-labelledby="advancedPureMenuGateTitle">
+                      <div class="advanced-settings-group-head">
+                        <h4 id="advancedPureMenuGateTitle" data-i18n="ui.pure_menu_gate.title">Фильтр системных меню</h4>
+                      </div>
+                      <small class="field-note" data-i18n="ui.pure_menu_gate.desc">Меню «Сохранить / Загрузить / Опции» не попадают в LLM и не озвучиваются.</small>
+                      <label class="field checkbox-field plugin-control-toggle">
+                        <input id="pureMenuGateEnabledInput" type="checkbox" checked>
+                        <span data-i18n="ui.pure_menu_gate.enabled">Включить фильтр</span>
+                      </label>
+                      <div class="advanced-settings-grid advanced-settings-grid-2col">
+                        <label class="field">
+                          <span data-i18n="ui.pure_menu_gate.stopwords_ru">Стоп-слова RU</span>
+                          <input id="pureMenuGateStopwordsRuInput" type="text" autocomplete="off" spellcheck="false">
+                        </label>
+                        <label class="field">
+                          <span data-i18n="ui.pure_menu_gate.stopwords_en">Стоп-слова EN</span>
+                          <input id="pureMenuGateStopwordsEnInput" type="text" autocomplete="off" spellcheck="false">
+                        </label>
+                        <label class="field">
+                          <span data-i18n="ui.pure_menu_gate.max_lines">Макс. строк</span>
+                          <input id="pureMenuGateMaxLinesInput" type="number" min="1" max="50" step="1" value="8">
+                        </label>
+                        <label class="field">
+                          <span data-i18n="ui.pure_menu_gate.min_match_ratio">Мин. доля совпадений</span>
+                          <input id="pureMenuGateMinMatchRatioInput" type="number" min="0" max="1" step="0.05" value="0.5">
+                        </label>
+                      </div>
+                      <div class="advanced-settings-row">
+                        <button id="pureMenuGateSaveBtn" class="secondary" type="button" data-i18n="ui.button.save">Сохранить</button>
+                      </div>
+                    </section>
+                  </div>
+                </details>
+
                 <section class="plugin-control-card plugin-control-card-wide" aria-labelledby="pluginControlPromptTitle">
                   <div class="plugin-control-card-head">
                     <p class="list-kicker">Agent</p>
