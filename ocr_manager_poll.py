@@ -220,6 +220,13 @@ class PollMixin:
             self._stop_foreground_advance_monitor()
         except Exception as exc:
             self._log_warning("ocr_reader foreground advance monitor shutdown failed: {}", exc)
+        # Режим hotkey_3d: снять глобальный keyboard hook.
+        try:
+            hotkey3d_service = getattr(self, "_hotkey3d_service", None)
+            if hotkey3d_service is not None:
+                hotkey3d_service.stop()
+        except Exception as exc:
+            self._log_warning("ocr_reader hotkey3d service shutdown failed: {}", exc)
         inflight: list[Future[OcrExtractionResult]] = []
         try:
             inflight = self._shutdown_capture_worker() or []
@@ -822,6 +829,23 @@ class PollMixin:
         backend_plan = preflight.backend_plan
         backend_plan_duration = preflight.backend_plan_duration
 
+        # ─── Режим hotkey_3d: захват полного экрана по глобальному хоткею ─────
+        # Вместо привязки к окну игры пользователь нажимает комбо (ctrl+shift+s
+        # по умолчанию), и сервис делает полный скриншот. OCR прогоняется по
+        # этому скриншоту, результат передаётся в _consume_ocr_text.
+        # Окно игры не нужно — режим работает для 3D-игр с любым окном/на весь
+        # экран.
+        current_game_mode = str(
+            getattr(self._config.game_mode, "mode", "novel") or "novel"
+        ).strip().lower()
+        if current_game_mode == "hotkey_3d":
+            return await self._tick_hotkey3d(
+                now=now,
+                backend_plan=backend_plan,
+                result=result,
+                poll_started_at=poll_started_at,
+            )
+        # ─────────────────────────────────────────────────────────────────────────
         target_context = await self._prepare_tick_target_context(
             now=now,
             backend_plan=backend_plan,
@@ -1472,6 +1496,115 @@ class PollMixin:
             foreground_advance_stable_grace_active=foreground_advance_stable_grace_active,
         )
 
+
+    def _sync_hotkey3d_service(self) -> None:
+        """Синхронизировать hotkey_3d сервис с текущим game_mode.
+
+        При ``game_mode == "hotkey_3d"`` — сервис запущен (глобальный
+        хоткей активен). При ``novel`` — сервис остановлен. Лёгкая проверка,
+        безопасна при вызове каждый тик.
+        """
+        service = getattr(self, "_hotkey3d_service", None)
+        if service is None:
+            return
+        try:
+            current_mode = str(
+                getattr(self._config.game_mode, "mode", "novel") or "novel"
+            ).strip().lower()
+            desired_combo = str(
+                self._config.game_mode.hotkey_3d_combo or "ctrl+shift+s"
+            ).strip()
+            if getattr(service, "combo", "") != desired_combo:
+                try:
+                    service.stop()
+                except Exception:
+                    pass
+                service._combo = desired_combo
+            if current_mode == "hotkey_3d":
+                service.start()
+            else:
+                service.stop()
+        except Exception as exc:
+            self._logger.debug("hotkey3d service sync failed: {}", exc)
+
+    async def _tick_hotkey3d(
+        self,
+        *,
+        now: float,
+        backend_plan: Any,
+        result: OcrReaderTickResult,
+        poll_started_at: float,
+    ) -> OcrReaderTickResult:
+        """Тик в режиме ``hotkey_3d``: захват полного экрана по хоткею."""
+        self._sync_hotkey3d_service()
+        service = getattr(self, "_hotkey3d_service", None)
+        screenshot = service.pop_screenshot() if service is not None else None
+
+        if screenshot is None:
+            self._runtime = self._build_runtime(
+                status="idle",
+                detail="waiting_for_hotkey",
+                plan=backend_plan,
+            )
+            self._set_poll_completed(poll_started_at)
+            result.runtime = self._runtime.to_dict()
+            return result
+
+        # Скриншот получен: прогоняем OCR по кадру с главного монитора.
+        status = "active"
+        detail = "hotkey3d_processing"
+        emitted = False
+        capture_error = False
+        text = ""
+        try:
+            image = getattr(screenshot, "image", None)
+            if image is None:
+                raise RuntimeError("hotkey3d screenshot has no image")
+            extraction = self._extract_text_from_image(image, plan=backend_plan)
+            text = str(extraction.text or "").strip()
+            if text:
+                emitted = bool(
+                    self._consume_ocr_text(
+                        text,
+                        now=now,
+                        emit_observed=True,
+                        ocr_confidence=extraction.ocr_confidence,
+                        text_source="hotkey3d_fullscreen",
+                        rapidocr_active=(extraction.backend.kind == "rapidocr"),
+                    )
+                )
+            self._last_raw_ocr_text = text
+            self._logger.debug(
+                "hotkey3d OCR: {} chars (emitted={})", len(text), emitted
+            )
+            if emitted:
+                detail = "receiving_text"
+                result.stable_event_emitted = True
+                result.should_rescan = True
+            else:
+                detail = "hotkey3d_no_text"
+        except Exception as exc:
+            capture_error = True
+            detail = "hotkey3d_capture_failed"
+            self._logger.warning("hotkey3d OCR failed: {}", exc)
+            result.warnings.append(f"hotkey3d OCR failed: {exc}")
+
+        self._runtime = self._build_runtime(
+            status=status,
+            detail=detail,
+            plan=backend_plan,
+            active_backend=backend_plan.primary,
+            backend_detail_override="hotkey3d_fullscreen",
+            target=None,
+            game_id=self._writer.game_id,
+            session_id=self._writer.session_id,
+            last_seq=int(self._writer.last_seq or 0),
+        )
+        self._set_poll_completed(
+            poll_started_at, emitted=bool(emitted)
+        )
+        result.runtime = self._runtime.to_dict()
+        return result
 
     async def _end_session_if_needed(self, now: float) -> None:
         if self._writer.session_id:

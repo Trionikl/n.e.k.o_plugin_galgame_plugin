@@ -39,6 +39,7 @@ from .pure_menu_gate import (
     PureMenuGate as _PureMenuGate,
     PureMenuGateConfig as _PureMenuGateConfig,
 )
+from .hotkey3d_capture import Hotkey3dCaptureService as _Hotkey3dCaptureService
 from .ocr_bridge_writer import OcrBackendDescriptor as OcrBackendDescriptor
 from .ocr_bridge_writer import OcrCaptureProfile as OcrCaptureProfile
 from .ocr_bridge_writer import OcrTextBox as OcrTextBox
@@ -324,6 +325,14 @@ class OcrReaderManager(
                 max_lines=int(config.pure_menu_gate.pure_menu_gate_max_lines),
                 min_match_ratio=float(config.pure_menu_gate.pure_menu_gate_min_match_ratio),
             )
+        )
+        # Режим hotkey_3d: захват полного экрана по глобальному хоткею.
+        # Сервис создаётся всегда, но активируется (start/stop) только когда
+        # game_mode == "hotkey_3d" — см. _sync_hotkey3d_service().
+        self._hotkey3d_service = _Hotkey3dCaptureService(
+            combo=str(config.game_mode.hotkey_3d_combo or "ctrl+shift+s"),
+            time_fn=self._time_fn,
+            logger=logger,
         )
         self._runtime = OcrReaderRuntime(enabled=config.ocr_reader_enabled)
         self._capture_profiles: dict[str, ParsedOcrCaptureProcessConfig] = {}
