@@ -185,6 +185,8 @@ from .plugin_entries.galgame_reset_agent_prompt import _GalgameResetAgentPromptM
 from .plugin_entries.galgame_rollback_ocr_capture_profile import _GalgameRollbackOcrCaptureProfileMixin
 from .plugin_entries.galgame_set_agent_prompt import _GalgameSetAgentPromptMixin
 from .plugin_entries.galgame_set_character_mode import _GalgameSetCharacterModeMixin
+from .plugin_entries.galgame_set_game_mode import _GalgameSetGameModeMixin
+from .plugin_entries.galgame_set_llm_routing import _GalgameSetLlmRoutingMixin
 from .plugin_entries.galgame_set_llm_vision import _GalgameSetLlmVisionMixin
 from .plugin_entries.galgame_set_memory_reader_target import _GalgameSetMemoryReaderTargetMixin
 from .plugin_entries.galgame_set_mode import _GalgameSetModeMixin
@@ -194,7 +196,9 @@ from .plugin_entries.galgame_set_ocr_capture_profile import _GalgameSetOcrCaptur
 from .plugin_entries.galgame_set_ocr_screen_templates import _GalgameSetOcrScreenTemplatesMixin
 from .plugin_entries.galgame_set_ocr_timing import _GalgameSetOcrTimingMixin
 from .plugin_entries.galgame_set_ocr_window_target import _GalgameSetOcrWindowTargetMixin
+from .plugin_entries.galgame_set_pure_menu_gate import _GalgameSetPureMenuGateMixin
 from .plugin_entries.galgame_set_rapidocr_lang import _GalgameSetRapidocrLangMixin
+from .plugin_entries.galgame_set_reading_debounce import _GalgameSetReadingDebounceMixin
 from .plugin_entries.galgame_set_tts_pipeline import _GalgameSetTtsPipelineMixin
 from .plugin_entries.galgame_suggest_choice import _GalgameSuggestChoiceMixin
 from .plugin_entries.galgame_summarize_scene import _GalgameSummarizeSceneMixin
@@ -330,6 +334,8 @@ class GalgamePlugin(
     _GalgameRollbackOcrCaptureProfileMixin,
     _GalgameSetAgentPromptMixin,
     _GalgameSetCharacterModeMixin,
+    _GalgameSetGameModeMixin,
+    _GalgameSetLlmRoutingMixin,
     _GalgameSetLlmVisionMixin,
     _GalgameSetOcrCaptureEnabledMixin,
     _GalgameSetMemoryReaderTargetMixin,
@@ -339,7 +345,9 @@ class GalgamePlugin(
     _GalgameSetOcrScreenTemplatesMixin,
     _GalgameSetOcrTimingMixin,
     _GalgameSetOcrWindowTargetMixin,
+    _GalgameSetPureMenuGateMixin,
     _GalgameSetRapidocrLangMixin,
+    _GalgameSetReadingDebounceMixin,
     _GalgameSetTtsPipelineMixin,
     _GalgameSuggestChoiceMixin,
     _GalgameSummarizeSceneMixin,
@@ -3341,6 +3349,28 @@ class GalgamePlugin(
         payload["trace_logging_enabled"] = is_trace_logging_enabled()
         payload["pipeline_latencies"] = self._build_pipeline_latencies(payload)
         payload["primary_diagnosis"] = build_primary_diagnosis(payload)
+        # ─── Расширенные настройки (UI «Пульт 70/30») ────────────────────────
+        # game_mode / hotkey_3d, умное чтение, LLM-роутинг, фильтр меню.
+        # Всё MessagePack-безопасно (flat-значения и словари примитивов).
+        if self._cfg is not None:
+            try:
+                payload["game_mode"] = str(
+                    getattr(self._cfg.game_mode, "mode", "novel") or "novel"
+                )
+                payload["hotkey_3d_combo"] = str(
+                    self._cfg.game_mode.hotkey_3d_combo or ""
+                )
+                payload["hotkey3d_active"] = self._hotkey3d_active()
+                payload["pure_menu_gate"] = self._pure_menu_gate_payload()
+                payload["smart_reading"] = self._smart_reading_payload()
+                payload["llm_routing"] = self._llm_routing_payload()
+            except Exception as exc:
+                _log_plugin_noncritical(
+                    self.logger,
+                    "warning",
+                    "build status extended payload failed: {}",
+                    exc,
+                )
         return to_msgpack_safe(payload)
 
     def _build_pipeline_latencies(self, payload: dict[str, Any]) -> dict[str, Any]:

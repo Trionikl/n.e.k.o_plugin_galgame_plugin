@@ -13,7 +13,7 @@ keywords = [
     "narrator",
     "ocr",
 ]
-version = "1.0.3"
+version = "1.1.0"
 type = "plugin"
 entry = "plugin.plugins.galgame_plugin.plugin_core:GalgamePlugin"
 

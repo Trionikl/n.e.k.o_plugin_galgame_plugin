@@ -81,6 +81,10 @@ ENTRY_IDS = [
     "galgame_get_story_so_far",
     "galgame_get_recent_lines",
     "galgame_get_push_history",
+    "galgame_set_game_mode",
+    "galgame_set_reading_debounce",
+    "galgame_set_llm_routing",
+    "galgame_set_pure_menu_gate",
 ]
 RUNTIME_KEYS = [
     "install.textractor.ok",
