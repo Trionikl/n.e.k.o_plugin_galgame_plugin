@@ -3,6 +3,16 @@ from __future__ import annotations
 from typing import Any
 
 from .models import (
+    GAME_MODES,
+    STORE_GAME_MODE,
+    STORE_HOTKEY_3D_COMBO,
+    STORE_LLM_AUTO_FALLBACK_ON_429,
+    STORE_LLM_SLOT1_API_KEY_ENV,
+    STORE_LLM_SLOT1_MODEL,
+    STORE_LLM_SLOT1_PROVIDER,
+    STORE_LLM_SLOT2_API_KEY_ENV,
+    STORE_LLM_SLOT2_MODEL,
+    STORE_LLM_SLOT2_PROVIDER,
     STORE_LLM_VISION_ENABLED,
     STORE_LLM_VISION_MAX_IMAGE_PX,
     STORE_OCR_BACKEND_SELECTION,
@@ -11,10 +21,19 @@ from .models import (
     STORE_OCR_POLL_INTERVAL_SECONDS,
     STORE_OCR_SCREEN_TEMPLATES,
     STORE_OCR_TRIGGER_MODE,
+    STORE_PURE_MENU_GATE_ENABLED,
+    STORE_PURE_MENU_GATE_MAX_LINES,
+    STORE_PURE_MENU_GATE_MIN_MATCH_RATIO,
+    STORE_PURE_MENU_GATE_STOPWORDS_EN,
+    STORE_PURE_MENU_GATE_STOPWORDS_RU,
     STORE_RAPIDOCR_AUTO_DETECT_LANG,
     STORE_RAPIDOCR_AUTO_DETECT_LAST_LANG,
     STORE_RAPIDOCR_LANG_TYPE,
     STORE_RAPIDOCR_OCR_VERSION,
+    STORE_READING_DEBOUNCE_SECONDS,
+    STORE_READING_EDGE_TTS_FIRST_CHUNK_TIMEOUT_SECONDS,
+    STORE_READING_LLM_TIMEOUT_SECONDS,
+    STORE_READING_RESEND_INTERVAL_SECONDS,
     STORE_READER_MODE,
     STORE_TTS_OUTPUT_PIPELINE,
     json_copy,
@@ -135,6 +154,124 @@ class GalgamePluginConfigService:
 
     def persist_tts_output_pipeline(self, *, pipeline: str) -> None:
         self._plugin._persist.persist_config_override(STORE_TTS_OUTPUT_PIPELINE, pipeline)
+
+    def persist_game_mode(
+        self,
+        *,
+        game_mode: str,
+        hotkey_3d_combo: str | None = None,
+    ) -> None:
+        if game_mode not in GAME_MODES:
+            raise ValueError(f"invalid game_mode: {game_mode!r}")
+        self._plugin._persist.persist_config_override(STORE_GAME_MODE, game_mode)
+        if hotkey_3d_combo is not None:
+            self._plugin._persist.persist_config_override(
+                STORE_HOTKEY_3D_COMBO, hotkey_3d_combo
+            )
+
+    def persist_smart_reading(
+        self,
+        *,
+        debounce_seconds: float | None = None,
+        resend_interval_seconds: float | None = None,
+        llm_timeout_seconds: float | None = None,
+        edge_tts_first_chunk_timeout_seconds: float | None = None,
+    ) -> None:
+        if debounce_seconds is not None:
+            self._plugin._persist.persist_config_override(
+                STORE_READING_DEBOUNCE_SECONDS, max(0.0, float(debounce_seconds))
+            )
+        if resend_interval_seconds is not None:
+            self._plugin._persist.persist_config_override(
+                STORE_READING_RESEND_INTERVAL_SECONDS,
+                max(0.0, float(resend_interval_seconds)),
+            )
+        if llm_timeout_seconds is not None:
+            self._plugin._persist.persist_config_override(
+                STORE_READING_LLM_TIMEOUT_SECONDS, max(0.0, float(llm_timeout_seconds))
+            )
+        if edge_tts_first_chunk_timeout_seconds is not None:
+            self._plugin._persist.persist_config_override(
+                STORE_READING_EDGE_TTS_FIRST_CHUNK_TIMEOUT_SECONDS,
+                max(0.0, float(edge_tts_first_chunk_timeout_seconds)),
+            )
+
+    def persist_llm_routing(
+        self,
+        *,
+        slot1_provider: str | None = None,
+        slot1_model: str | None = None,
+        slot1_api_key_env: str | None = None,
+        slot2_provider: str | None = None,
+        slot2_model: str | None = None,
+        slot2_api_key_env: str | None = None,
+        auto_fallback_on_429: bool | None = None,
+    ) -> None:
+        if slot1_provider is not None:
+            self._plugin._persist.persist_config_override(
+                STORE_LLM_SLOT1_PROVIDER, slot1_provider.strip()
+            )
+        if slot1_model is not None:
+            self._plugin._persist.persist_config_override(
+                STORE_LLM_SLOT1_MODEL, slot1_model.strip()
+            )
+        if slot1_api_key_env is not None:
+            self._plugin._persist.persist_config_override(
+                STORE_LLM_SLOT1_API_KEY_ENV, slot1_api_key_env.strip()
+            )
+        if slot2_provider is not None:
+            self._plugin._persist.persist_config_override(
+                STORE_LLM_SLOT2_PROVIDER, slot2_provider.strip()
+            )
+        if slot2_model is not None:
+            self._plugin._persist.persist_config_override(
+                STORE_LLM_SLOT2_MODEL, slot2_model.strip()
+            )
+        if slot2_api_key_env is not None:
+            self._plugin._persist.persist_config_override(
+                STORE_LLM_SLOT2_API_KEY_ENV, slot2_api_key_env.strip()
+            )
+        if auto_fallback_on_429 is not None:
+            self._plugin._persist.persist_config_override(
+                STORE_LLM_AUTO_FALLBACK_ON_429, bool(auto_fallback_on_429)
+            )
+
+    def persist_pure_menu_gate(
+        self,
+        *,
+        enabled: bool | None = None,
+        stopwords_ru: list[str] | None = None,
+        stopwords_en: list[str] | None = None,
+        max_lines: int | None = None,
+        min_match_ratio: float | None = None,
+    ) -> None:
+        if enabled is not None:
+            self._plugin._persist.persist_config_override(
+                STORE_PURE_MENU_GATE_ENABLED, bool(enabled)
+            )
+        if stopwords_ru is not None:
+            cleaned = [
+                str(item).strip().lower() for item in stopwords_ru if str(item or "").strip()
+            ]
+            self._plugin._persist.persist_config_override(
+                STORE_PURE_MENU_GATE_STOPWORDS_RU, cleaned
+            )
+        if stopwords_en is not None:
+            cleaned = [
+                str(item).strip().lower() for item in stopwords_en if str(item or "").strip()
+            ]
+            self._plugin._persist.persist_config_override(
+                STORE_PURE_MENU_GATE_STOPWORDS_EN, cleaned
+            )
+        if max_lines is not None:
+            self._plugin._persist.persist_config_override(
+                STORE_PURE_MENU_GATE_MAX_LINES, max(1, min(50, int(max_lines)))
+            )
+        if min_match_ratio is not None:
+            self._plugin._persist.persist_config_override(
+                STORE_PURE_MENU_GATE_MIN_MATCH_RATIO,
+                max(0.0, min(1.0, float(min_match_ratio))),
+            )
 
     def persist_runtime_state(self, payload: dict[str, Any]) -> None:
         def _payload_int(key: str) -> int:

@@ -10,8 +10,14 @@ from .constants import (
     DEFAULT_OCR_CAPTURE_RIGHT_INSET_RATIO,
     DEFAULT_OCR_CAPTURE_TOP_RATIO,
     DEFAULT_VISION_CLASSIFIER_MODEL_DIR,
+    GAME_MODE_NOVEL,
     MODE_NARRATOR,
     OCR_TRIGGER_MODE_INTERVAL,
+    PURE_MENU_GATE_DEFAULT_ENABLED,
+    PURE_MENU_GATE_DEFAULT_STOPWORDS_EN,
+    PURE_MENU_GATE_DEFAULT_STOPWORDS_RU,
+    PURE_MENU_GATE_MAX_LINES,
+    PURE_MENU_GATE_MIN_MATCH_RATIO,
     READER_MODE_AUTO,
     TTS_PIPELINE_AGENT,
 )
@@ -196,6 +202,65 @@ class GalgameOcrReaderConfig:
 
 
 @dataclass(slots=True)
+class GalgameGameModeConfig:
+    # Режим игры: "novel" (классический OCR-режим визуальных новелл) или
+    # "hotkey_3d" (захват полного экрана по глобальному хоткею, скриншот
+    # передаётся в SmartReadingPipeline).
+    mode: str = GAME_MODE_NOVEL
+    # Глобальный хоткей для режима hotkey_3d (формат: "ctrl+shift+s").
+    hotkey_3d_combo: str = "ctrl+shift+s"
+
+
+@dataclass(slots=True)
+class GalgameSmartReadingConfig:
+    # Дебаунс SmartReadingPipeline, сек. 0 — дебаунс отключён.
+    reading_debounce_seconds: float = 1.5
+    # Максимальный интервал повторной отправки стабильного текста, сек.
+    # 0 — повторная отправка отключена.
+    reading_resend_interval_seconds: float = 10.0
+    # Таймаут ожидания ответа от LLM, сек. 0 — без таймаута.
+    reading_llm_timeout_seconds: float = 30.0
+    # Максимальное время ожидания первого audio-chunk от Edge-TTS, сек.
+    # При превышении текст передаётся как fallback.
+    reading_edge_tts_first_chunk_timeout_seconds: float = 8.0
+
+
+@dataclass(slots=True)
+class GalgameLLMRoutingConfig:
+    # Слот 1: основная модель (например, Gemini 3.5 Flash Lite).
+    llm_slot1_provider: str = "gemini"
+    llm_slot1_model: str = "gemini-3.5-flash-lite"
+    llm_slot1_api_key_env: str = "GOOGLE_API_KEY"
+    # Слот 2: резервная модель (например, Gemini 3.1 Flash Lite).
+    # При 429/timeout на слоте 1 автоматически подставляется.
+    llm_slot2_provider: str = "gemini"
+    llm_slot2_model: str = "gemini-3.1-flash-lite"
+    llm_slot2_api_key_env: str = "GOOGLE_API_KEY"
+    # Авто-фоллбек на слот 2 при 429 (Rate Limit) или timeout на слоте 1.
+    llm_auto_fallback_on_429: bool = True
+
+
+@dataclass(slots=True)
+class GalgamePureMenuGateConfig:
+    # Включить фильтр «чистого меню»: блокировка OCR-текстов, похожих
+    # на системные меню (Save/Load/Options/Quit и т.д.).
+    pure_menu_gate_enabled: bool = PURE_MENU_GATE_DEFAULT_ENABLED
+    # Чёрный список стоп-слов (RU/EN). Текст считается «меню», если
+    # доля совпадающих стоп-слов >= min_match_ratio.
+    pure_menu_gate_stopwords_ru: list[str] = field(
+        default_factory=lambda: list(PURE_MENU_GATE_DEFAULT_STOPWORDS_RU)
+    )
+    pure_menu_gate_stopwords_en: list[str] = field(
+        default_factory=lambda: list(PURE_MENU_GATE_DEFAULT_STOPWORDS_EN)
+    )
+    # Максимальное количество строк в тексте, при котором срабатывает
+    # фильтр (больше — это уже не «чистое меню»).
+    pure_menu_gate_max_lines: int = PURE_MENU_GATE_MAX_LINES
+    # Минимальная доля совпадающих стоп-слов (0.0–1.0).
+    pure_menu_gate_min_match_ratio: float = PURE_MENU_GATE_MIN_MATCH_RATIO
+
+
+@dataclass(slots=True)
 class GalgameVisionConfig:
     vision_classifier_enabled: bool = False
     vision_classifier_model_dir: str = DEFAULT_VISION_CLASSIFIER_MODEL_DIR
@@ -232,6 +297,10 @@ class GalgameConfig:
     ocr_reader: GalgameOcrReaderConfig
     vision: GalgameVisionConfig
     rapidocr: GalgameRapidOcrConfig
+    game_mode: GalgameGameModeConfig
+    smart_reading: GalgameSmartReadingConfig
+    llm_routing: GalgameLLMRoutingConfig
+    pure_menu_gate: GalgamePureMenuGateConfig
 
     _FIELD_MAP: ClassVar[dict[str, tuple[str, str]]] = {
         "bridge_root": ("bridge", "bridge_root"),
@@ -381,6 +450,26 @@ class GalgameConfig:
         "rapidocr_auto_detect_lang": ("rapidocr", "rapidocr_auto_detect_lang"),
         "rapidocr_auto_detect_last_lang": ("rapidocr", "rapidocr_auto_detect_last_lang"),
         "rapidocr_use_cls": ("rapidocr", "rapidocr_use_cls"),
+        "hotkey_3d_combo": ("game_mode", "hotkey_3d_combo"),
+        "reading_debounce_seconds": ("smart_reading", "reading_debounce_seconds"),
+        "reading_resend_interval_seconds": ("smart_reading", "reading_resend_interval_seconds"),
+        "reading_llm_timeout_seconds": ("smart_reading", "reading_llm_timeout_seconds"),
+        "reading_edge_tts_first_chunk_timeout_seconds": (
+            "smart_reading",
+            "reading_edge_tts_first_chunk_timeout_seconds",
+        ),
+        "llm_slot1_provider": ("llm_routing", "llm_slot1_provider"),
+        "llm_slot1_model": ("llm_routing", "llm_slot1_model"),
+        "llm_slot1_api_key_env": ("llm_routing", "llm_slot1_api_key_env"),
+        "llm_slot2_provider": ("llm_routing", "llm_slot2_provider"),
+        "llm_slot2_model": ("llm_routing", "llm_slot2_model"),
+        "llm_slot2_api_key_env": ("llm_routing", "llm_slot2_api_key_env"),
+        "llm_auto_fallback_on_429": ("llm_routing", "llm_auto_fallback_on_429"),
+        "pure_menu_gate_enabled": ("pure_menu_gate", "pure_menu_gate_enabled"),
+        "pure_menu_gate_stopwords_ru": ("pure_menu_gate", "pure_menu_gate_stopwords_ru"),
+        "pure_menu_gate_stopwords_en": ("pure_menu_gate", "pure_menu_gate_stopwords_en"),
+        "pure_menu_gate_max_lines": ("pure_menu_gate", "pure_menu_gate_max_lines"),
+        "pure_menu_gate_min_match_ratio": ("pure_menu_gate", "pure_menu_gate_min_match_ratio"),
     }
 
     def __init__(
@@ -395,6 +484,10 @@ class GalgameConfig:
         ocr_reader: GalgameOcrReaderConfig | None = None,
         vision: GalgameVisionConfig | None = None,
         rapidocr: GalgameRapidOcrConfig | None = None,
+        game_mode: GalgameGameModeConfig | None = None,
+        smart_reading: GalgameSmartReadingConfig | None = None,
+        llm_routing: GalgameLLMRoutingConfig | None = None,
+        pure_menu_gate: GalgamePureMenuGateConfig | None = None,
         **legacy_fields: Any,
     ) -> None:
         self.bridge = bridge if bridge is not None else GalgameBridgeConfig()
@@ -406,6 +499,18 @@ class GalgameConfig:
         self.ocr_reader = ocr_reader if ocr_reader is not None else GalgameOcrReaderConfig()
         self.vision = vision if vision is not None else GalgameVisionConfig()
         self.rapidocr = rapidocr if rapidocr is not None else GalgameRapidOcrConfig()
+        self.game_mode = game_mode if game_mode is not None else GalgameGameModeConfig()
+        self.smart_reading = (
+            smart_reading if smart_reading is not None else GalgameSmartReadingConfig()
+        )
+        self.llm_routing = (
+            llm_routing if llm_routing is not None else GalgameLLMRoutingConfig()
+        )
+        self.pure_menu_gate = (
+            pure_menu_gate
+            if pure_menu_gate is not None
+            else GalgamePureMenuGateConfig()
+        )
 
         for field_name in self._FIELD_MAP:
             if field_name in legacy_fields:

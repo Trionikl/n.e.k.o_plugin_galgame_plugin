@@ -15,6 +15,7 @@ from ..models import (
     _RAPIDOCR_OCR_VERSIONS,
     ADVANCE_SPEED_MEDIUM,
     ADVANCE_SPEEDS,
+    GAME_MODES,
     MODE_COMPANION,
     MODES,
     OCR_CAPTURE_PROFILE_RATIO_KEYS,
@@ -31,8 +32,17 @@ from ..models import (
     STORE_DEDUPE_WINDOW,
     STORE_EVENTS_BYTE_OFFSET,
     STORE_EVENTS_FILE_SIZE,
+    STORE_GAME_MODE,
+    STORE_HOTKEY_3D_COMBO,
     STORE_LAST_ERROR,
     STORE_LAST_SEQ,
+    STORE_LLM_AUTO_FALLBACK_ON_429,
+    STORE_LLM_SLOT1_API_KEY_ENV,
+    STORE_LLM_SLOT1_MODEL,
+    STORE_LLM_SLOT1_PROVIDER,
+    STORE_LLM_SLOT2_API_KEY_ENV,
+    STORE_LLM_SLOT2_MODEL,
+    STORE_LLM_SLOT2_PROVIDER,
     STORE_LLM_VISION_ENABLED,
     STORE_LLM_VISION_MAX_IMAGE_PX,
     STORE_MEMORY_READER_TARGET,
@@ -45,11 +55,20 @@ from ..models import (
     STORE_OCR_SCREEN_TEMPLATES,
     STORE_OCR_TRIGGER_MODE,
     STORE_OCR_WINDOW_TARGET,
+    STORE_PURE_MENU_GATE_ENABLED,
+    STORE_PURE_MENU_GATE_MAX_LINES,
+    STORE_PURE_MENU_GATE_MIN_MATCH_RATIO,
+    STORE_PURE_MENU_GATE_STOPWORDS_EN,
+    STORE_PURE_MENU_GATE_STOPWORDS_RU,
     STORE_PUSH_NOTIFICATIONS,
     STORE_RAPIDOCR_AUTO_DETECT_LANG,
     STORE_RAPIDOCR_AUTO_DETECT_LAST_LANG,
     STORE_RAPIDOCR_LANG_TYPE,
     STORE_RAPIDOCR_OCR_VERSION,
+    STORE_READING_DEBOUNCE_SECONDS,
+    STORE_READING_EDGE_TTS_FIRST_CHUNK_TIMEOUT_SECONDS,
+    STORE_READING_LLM_TIMEOUT_SECONDS,
+    STORE_READING_RESEND_INTERVAL_SECONDS,
     STORE_READER_MODE,
     STORE_SESSION_ID,
     STORE_TUTORIAL_PROGRESS,
@@ -225,6 +244,28 @@ class GalgameStore:
         raw_rapidocr_last_lang = self._read(STORE_RAPIDOCR_AUTO_DETECT_LAST_LANG, None)
         raw_rapidocr_ocr_version = self._read(STORE_RAPIDOCR_OCR_VERSION, None)
         raw_tts_pipeline = self._read(STORE_TTS_OUTPUT_PIPELINE, None)
+        raw_game_mode = self._read(STORE_GAME_MODE, None)
+        raw_hotkey_3d_combo = self._read(STORE_HOTKEY_3D_COMBO, None)
+        raw_reading_debounce = self._read(STORE_READING_DEBOUNCE_SECONDS, None)
+        raw_reading_resend = self._read(STORE_READING_RESEND_INTERVAL_SECONDS, None)
+        raw_reading_llm_timeout = self._read(STORE_READING_LLM_TIMEOUT_SECONDS, None)
+        raw_reading_edge_tts_timeout = self._read(
+            STORE_READING_EDGE_TTS_FIRST_CHUNK_TIMEOUT_SECONDS, None
+        )
+        raw_llm_slot1_provider = self._read(STORE_LLM_SLOT1_PROVIDER, None)
+        raw_llm_slot1_model = self._read(STORE_LLM_SLOT1_MODEL, None)
+        raw_llm_slot1_api_key_env = self._read(STORE_LLM_SLOT1_API_KEY_ENV, None)
+        raw_llm_slot2_provider = self._read(STORE_LLM_SLOT2_PROVIDER, None)
+        raw_llm_slot2_model = self._read(STORE_LLM_SLOT2_MODEL, None)
+        raw_llm_slot2_api_key_env = self._read(STORE_LLM_SLOT2_API_KEY_ENV, None)
+        raw_llm_auto_fallback_429 = self._read(STORE_LLM_AUTO_FALLBACK_ON_429, None)
+        raw_pure_menu_gate_enabled = self._read(STORE_PURE_MENU_GATE_ENABLED, None)
+        raw_pure_menu_gate_stopwords_ru = self._read(STORE_PURE_MENU_GATE_STOPWORDS_RU, None)
+        raw_pure_menu_gate_stopwords_en = self._read(STORE_PURE_MENU_GATE_STOPWORDS_EN, None)
+        raw_pure_menu_gate_max_lines = self._read(STORE_PURE_MENU_GATE_MAX_LINES, None)
+        raw_pure_menu_gate_min_match_ratio = self._read(
+            STORE_PURE_MENU_GATE_MIN_MATCH_RATIO, None
+        )
         rapidocr_lang = (
             raw_rapidocr_lang.strip().lower()
             if isinstance(raw_rapidocr_lang, str)
@@ -295,6 +336,108 @@ class GalgameStore:
             STORE_TTS_OUTPUT_PIPELINE: (
                 tts_pipeline
                 if tts_pipeline in TTS_OUTPUT_PIPELINES
+                else None
+            ),
+            STORE_GAME_MODE: (
+                str(raw_game_mode).strip().lower()
+                if isinstance(raw_game_mode, str) and raw_game_mode.strip().lower() in GAME_MODES
+                else None
+            ),
+            STORE_HOTKEY_3D_COMBO: (
+                str(raw_hotkey_3d_combo).strip()
+                if isinstance(raw_hotkey_3d_combo, str) and raw_hotkey_3d_combo.strip()
+                else None
+            ),
+            STORE_READING_DEBOUNCE_SECONDS: (
+                max(0.0, float(raw_reading_debounce))
+                if isinstance(raw_reading_debounce, (int, float))
+                and not isinstance(raw_reading_debounce, bool)
+                else None
+            ),
+            STORE_READING_RESEND_INTERVAL_SECONDS: (
+                max(0.0, float(raw_reading_resend))
+                if isinstance(raw_reading_resend, (int, float))
+                and not isinstance(raw_reading_resend, bool)
+                else None
+            ),
+            STORE_READING_LLM_TIMEOUT_SECONDS: (
+                max(0.0, float(raw_reading_llm_timeout))
+                if isinstance(raw_reading_llm_timeout, (int, float))
+                and not isinstance(raw_reading_llm_timeout, bool)
+                else None
+            ),
+            STORE_READING_EDGE_TTS_FIRST_CHUNK_TIMEOUT_SECONDS: (
+                max(0.0, float(raw_reading_edge_tts_timeout))
+                if isinstance(raw_reading_edge_tts_timeout, (int, float))
+                and not isinstance(raw_reading_edge_tts_timeout, bool)
+                else None
+            ),
+            STORE_LLM_SLOT1_PROVIDER: (
+                str(raw_llm_slot1_provider).strip()
+                if isinstance(raw_llm_slot1_provider, str) and raw_llm_slot1_provider.strip()
+                else None
+            ),
+            STORE_LLM_SLOT1_MODEL: (
+                str(raw_llm_slot1_model).strip()
+                if isinstance(raw_llm_slot1_model, str) and raw_llm_slot1_model.strip()
+                else None
+            ),
+            STORE_LLM_SLOT1_API_KEY_ENV: (
+                str(raw_llm_slot1_api_key_env).strip()
+                if isinstance(raw_llm_slot1_api_key_env, str)
+                and raw_llm_slot1_api_key_env.strip()
+                else None
+            ),
+            STORE_LLM_SLOT2_PROVIDER: (
+                str(raw_llm_slot2_provider).strip()
+                if isinstance(raw_llm_slot2_provider, str) and raw_llm_slot2_provider.strip()
+                else None
+            ),
+            STORE_LLM_SLOT2_MODEL: (
+                str(raw_llm_slot2_model).strip()
+                if isinstance(raw_llm_slot2_model, str) and raw_llm_slot2_model.strip()
+                else None
+            ),
+            STORE_LLM_SLOT2_API_KEY_ENV: (
+                str(raw_llm_slot2_api_key_env).strip()
+                if isinstance(raw_llm_slot2_api_key_env, str)
+                and raw_llm_slot2_api_key_env.strip()
+                else None
+            ),
+            STORE_LLM_AUTO_FALLBACK_ON_429: (
+                self._coerce_bool(raw_llm_auto_fallback_429)
+            ),
+            STORE_PURE_MENU_GATE_ENABLED: (
+                self._coerce_bool(raw_pure_menu_gate_enabled)
+            ),
+            STORE_PURE_MENU_GATE_STOPWORDS_RU: (
+                [
+                    str(item).strip().lower()
+                    for item in raw_pure_menu_gate_stopwords_ru
+                    if str(item or "").strip()
+                ]
+                if isinstance(raw_pure_menu_gate_stopwords_ru, list)
+                else None
+            ),
+            STORE_PURE_MENU_GATE_STOPWORDS_EN: (
+                [
+                    str(item).strip().lower()
+                    for item in raw_pure_menu_gate_stopwords_en
+                    if str(item or "").strip()
+                ]
+                if isinstance(raw_pure_menu_gate_stopwords_en, list)
+                else None
+            ),
+            STORE_PURE_MENU_GATE_MAX_LINES: (
+                max(1, min(50, int(raw_pure_menu_gate_max_lines)))
+                if isinstance(raw_pure_menu_gate_max_lines, (int, float))
+                and not isinstance(raw_pure_menu_gate_max_lines, bool)
+                else None
+            ),
+            STORE_PURE_MENU_GATE_MIN_MATCH_RATIO: (
+                max(0.0, min(1.0, float(raw_pure_menu_gate_min_match_ratio)))
+                if isinstance(raw_pure_menu_gate_min_match_ratio, (int, float))
+                and not isinstance(raw_pure_menu_gate_min_match_ratio, bool)
                 else None
             ),
         }

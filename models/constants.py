@@ -117,3 +117,26 @@ STATE_ERROR = "error"
 CONNECTION_STATES = frozenset(
     {STATE_DISCONNECTED, STATE_IDLE, STATE_ACTIVE, STATE_STALE, STATE_ERROR}
 )
+
+# ─── Режимы игры (game_mode) ──────────────────────────────────────────────────
+GAME_MODE_NOVEL = "novel"
+GAME_MODE_HOTKEY_3D = "hotkey_3d"
+GAME_MODES = frozenset({GAME_MODE_NOVEL, GAME_MODE_HOTKEY_3D})
+
+# ─── Настройки PureMenuGate ───────────────────────────────────────────────────
+PURE_MENU_GATE_DEFAULT_ENABLED = True
+PURE_MENU_GATE_DEFAULT_STOPWORDS_RU: tuple[str, ...] = (
+    "нажми", "нажмите", "ok", "yes", "no",
+    "продолжить", "выход", "меню", "настройки",
+    "save", "load", "options", "quit", "resume",
+    "confirm", "cancel", "back", "return", "select",
+)
+PURE_MENU_GATE_DEFAULT_STOPWORDS_EN: tuple[str, ...] = (
+    "press", "start", "ok", "yes", "no",
+    "continue", "exit", "menu", "settings",
+    "save", "load", "options", "quit", "resume",
+    "confirm", "cancel", "back", "return", "select",
+    "insert coin", "new game", "high score",
+)
+PURE_MENU_GATE_MAX_LINES = 8
+PURE_MENU_GATE_MIN_MATCH_RATIO = 0.5

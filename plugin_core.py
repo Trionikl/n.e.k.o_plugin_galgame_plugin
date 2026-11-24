@@ -45,6 +45,7 @@ from .models import (
     DATA_SOURCE_MEMORY_READER,
     DATA_SOURCE_NONE,
     DATA_SOURCE_OCR_READER,
+    GAME_MODES,
     MODE_COMPANION,
     MODE_NARRATOR,
     MODES,
@@ -78,8 +79,17 @@ from .models import (
     STORE_CHARACTER_RUNTIME_STATE,
     STORE_EVENTS_BYTE_OFFSET,
     STORE_EVENTS_FILE_SIZE,
+    STORE_GAME_MODE,
+    STORE_HOTKEY_3D_COMBO,
     STORE_LAST_ERROR,
     STORE_LAST_SEQ,
+    STORE_LLM_AUTO_FALLBACK_ON_429,
+    STORE_LLM_SLOT1_API_KEY_ENV,
+    STORE_LLM_SLOT1_MODEL,
+    STORE_LLM_SLOT1_PROVIDER,
+    STORE_LLM_SLOT2_API_KEY_ENV,
+    STORE_LLM_SLOT2_MODEL,
+    STORE_LLM_SLOT2_PROVIDER,
     STORE_LLM_VISION_ENABLED,
     STORE_LLM_VISION_MAX_IMAGE_PX,
     STORE_MEMORY_READER_TARGET,
@@ -92,11 +102,20 @@ from .models import (
     STORE_OCR_SCREEN_TEMPLATES,
     STORE_OCR_TRIGGER_MODE,
     STORE_OCR_WINDOW_TARGET,
+    STORE_PURE_MENU_GATE_ENABLED,
+    STORE_PURE_MENU_GATE_MAX_LINES,
+    STORE_PURE_MENU_GATE_MIN_MATCH_RATIO,
+    STORE_PURE_MENU_GATE_STOPWORDS_EN,
+    STORE_PURE_MENU_GATE_STOPWORDS_RU,
     STORE_PUSH_NOTIFICATIONS,
     STORE_RAPIDOCR_AUTO_DETECT_LANG,
     STORE_RAPIDOCR_AUTO_DETECT_LAST_LANG,
     STORE_RAPIDOCR_LANG_TYPE,
     STORE_RAPIDOCR_OCR_VERSION,
+    STORE_READING_DEBOUNCE_SECONDS,
+    STORE_READING_EDGE_TTS_FIRST_CHUNK_TIMEOUT_SECONDS,
+    STORE_READING_LLM_TIMEOUT_SECONDS,
+    STORE_READING_RESEND_INTERVAL_SECONDS,
     STORE_READER_MODE,
     STORE_SESSION_ID,
     STORE_TRACE_LOGGING_ENABLED,
@@ -2974,6 +2993,79 @@ class GalgamePlugin(
             normalized = str(value).strip().lower()
             if normalized in TTS_OUTPUT_PIPELINES:
                 self._cfg.tts_output_pipeline = normalized
+
+        # ─── Новые настройки: режим игры, smart reading, LLM routing, PureMenuGate ───
+        value = overrides.get(STORE_GAME_MODE)
+        if value is not None and value in GAME_MODES:
+            self._cfg.game_mode.mode = value
+
+        value = overrides.get(STORE_HOTKEY_3D_COMBO)
+        if value is not None:
+            self._cfg.game_mode.hotkey_3d_combo = value
+
+        value = overrides.get(STORE_READING_DEBOUNCE_SECONDS)
+        if value is not None:
+            self._cfg.smart_reading.reading_debounce_seconds = value
+
+        value = overrides.get(STORE_READING_RESEND_INTERVAL_SECONDS)
+        if value is not None:
+            self._cfg.smart_reading.reading_resend_interval_seconds = value
+
+        value = overrides.get(STORE_READING_LLM_TIMEOUT_SECONDS)
+        if value is not None:
+            self._cfg.smart_reading.reading_llm_timeout_seconds = value
+
+        value = overrides.get(STORE_READING_EDGE_TTS_FIRST_CHUNK_TIMEOUT_SECONDS)
+        if value is not None:
+            self._cfg.smart_reading.reading_edge_tts_first_chunk_timeout_seconds = value
+
+        value = overrides.get(STORE_LLM_SLOT1_PROVIDER)
+        if value is not None:
+            self._cfg.llm_routing.llm_slot1_provider = value
+
+        value = overrides.get(STORE_LLM_SLOT1_MODEL)
+        if value is not None:
+            self._cfg.llm_routing.llm_slot1_model = value
+
+        value = overrides.get(STORE_LLM_SLOT1_API_KEY_ENV)
+        if value is not None:
+            self._cfg.llm_routing.llm_slot1_api_key_env = value
+
+        value = overrides.get(STORE_LLM_SLOT2_PROVIDER)
+        if value is not None:
+            self._cfg.llm_routing.llm_slot2_provider = value
+
+        value = overrides.get(STORE_LLM_SLOT2_MODEL)
+        if value is not None:
+            self._cfg.llm_routing.llm_slot2_model = value
+
+        value = overrides.get(STORE_LLM_SLOT2_API_KEY_ENV)
+        if value is not None:
+            self._cfg.llm_routing.llm_slot2_api_key_env = value
+
+        value = overrides.get(STORE_LLM_AUTO_FALLBACK_ON_429)
+        if value is not None:
+            self._cfg.llm_routing.llm_auto_fallback_on_429 = bool(value)
+
+        value = overrides.get(STORE_PURE_MENU_GATE_ENABLED)
+        if value is not None:
+            self._cfg.pure_menu_gate.pure_menu_gate_enabled = bool(value)
+
+        value = overrides.get(STORE_PURE_MENU_GATE_STOPWORDS_RU)
+        if value is not None:
+            self._cfg.pure_menu_gate.pure_menu_gate_stopwords_ru = list(value)
+
+        value = overrides.get(STORE_PURE_MENU_GATE_STOPWORDS_EN)
+        if value is not None:
+            self._cfg.pure_menu_gate.pure_menu_gate_stopwords_en = list(value)
+
+        value = overrides.get(STORE_PURE_MENU_GATE_MAX_LINES)
+        if value is not None:
+            self._cfg.pure_menu_gate.pure_menu_gate_max_lines = value
+
+        value = overrides.get(STORE_PURE_MENU_GATE_MIN_MATCH_RATIO)
+        if value is not None:
+            self._cfg.pure_menu_gate.pure_menu_gate_min_match_ratio = value
 
     def _on_rapidocr_auto_lang_changed(self, lang_type: str) -> None:
         if self._cfg is None:
