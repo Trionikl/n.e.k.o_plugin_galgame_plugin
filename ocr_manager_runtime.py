@@ -1273,6 +1273,52 @@ class RuntimeMixin:
             stability_key=_ocr_stability_key,
         )
 
+    def _sync_pure_menu_gate_config(self) -> None:
+        """Синхронизировать конфигурацию PureMenuGate из живого объекта конфига.
+
+        Дешёвая операция: читает 5 скаляров из ``self._config.pure_menu_gate``
+        и мутирует инстанс гейта. Вызывается перед каждой проверкой, чтобы
+        горячая перезагрузка настроек (через UI) применялась без рестарта.
+        """
+        gate = getattr(self, "_pure_menu_gate", None)
+        cfg = getattr(self, "_config", None)
+        if gate is None or cfg is None:
+            return
+        try:
+            pmg = cfg.pure_menu_gate
+            gate.update_config(
+                enabled=bool(pmg.pure_menu_gate_enabled),
+                stopwords_ru=list(pmg.pure_menu_gate_stopwords_ru),
+                stopwords_en=list(pmg.pure_menu_gate_stopwords_en),
+                max_lines=int(pmg.pure_menu_gate_max_lines),
+                min_match_ratio=float(pmg.pure_menu_gate_min_match_ratio),
+            )
+        except Exception:
+            # Не критично: при ошибке конфигурации гейт продолжит работать
+            # с последним валидным состоянием.
+            pass
+
+    def _is_pure_menu_text(
+        self,
+        raw_text: str,
+        *,
+        screen_type: str = "",
+    ) -> bool:
+        """Проверить, является ли OCR-текст «чистым» системным меню.
+
+        Использует :class:`PureMenuGate` — двуязычный фильтр стоп-слов
+        (RU/EN) с защитой от ложных срабатываний. Блокирует короткие тексты
+        вроде ``Save / Load / Options / Quit``, чтобы они не попадали в
+        LLM-конвейер и не озвучивались.
+        """
+        gate = getattr(self, "_pure_menu_gate", None)
+        if gate is None:
+            return False
+        self._sync_pure_menu_gate_config()
+        lines = [line for line in raw_text.splitlines() if line.strip()]
+        decision = gate.check(lines, screen_type=screen_type)
+        return decision.blocked
+
     @staticmethod
     def _screen_classification_is_known(classification: ScreenClassification) -> bool:
         # This threshold is lower than _should_skip_dialogue_for_screen_classification

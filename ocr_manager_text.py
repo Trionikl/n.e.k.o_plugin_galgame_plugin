@@ -1563,6 +1563,24 @@ class TextMixin:
         text_source: str = "bottom_region",
         rapidocr_active: bool = False,
     ) -> bool:
+        # ─── PureMenuGate: блокировка «чистых» системных меню ─────────────────
+        # Двуязычный фильтр (RU/EN) стоп-слов. Блокирует короткие тексты вроде
+        # «Save / Load / Options / Quit», чтобы они не попадали в LLM-конвейер
+        # и не озвучивались. Защита от ложных срабатываний: длинная реплика
+        # (>60 символов) или много строк (>max_lines) — это не «чистое меню».
+        if raw_text.strip():
+            screen_type = str(
+                (self._writer.current_state or {}).get("screen_type") or ""
+            )
+            if self._is_pure_menu_text(raw_text, screen_type=screen_type):
+                preview_lines = _stripped_ocr_lines(raw_text)[:3]
+                self._logger.debug(
+                    "PureMenuGate blocked system menu text ({} lines): {}",
+                    len(preview_lines),
+                    preview_lines,
+                )
+                return False
+        # ────────────────────────────────────────────────────────────────────────
         tracker = state or self._default_ocr_state
         lines = _stripped_ocr_lines(raw_text)
         if allow_choices:

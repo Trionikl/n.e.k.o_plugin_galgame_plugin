@@ -35,6 +35,10 @@ from .models import (
     GalgameConfig,
 )
 from .models.constants import resolve_vision_classifier_model_dir
+from .pure_menu_gate import (
+    PureMenuGate as _PureMenuGate,
+    PureMenuGateConfig as _PureMenuGateConfig,
+)
 from .ocr_bridge_writer import OcrBackendDescriptor as OcrBackendDescriptor
 from .ocr_bridge_writer import OcrCaptureProfile as OcrCaptureProfile
 from .ocr_bridge_writer import OcrTextBox as OcrTextBox
@@ -309,6 +313,18 @@ class OcrReaderManager(
             logger=logger,
         )
         self._rapidocr_lang_changed_callback = rapidocr_lang_changed_callback
+        # PureMenuGate: двуязычный фильтр «чистых» системных меню.
+        # Инстанс создаётся один раз; конфигурация синхронизируется из
+        # GalgameConfig при каждом обращении (дешёвая проверка).
+        self._pure_menu_gate = _PureMenuGate(
+            _PureMenuGateConfig(
+                enabled=bool(config.pure_menu_gate.pure_menu_gate_enabled),
+                stopwords_ru=list(config.pure_menu_gate.pure_menu_gate_stopwords_ru),
+                stopwords_en=list(config.pure_menu_gate.pure_menu_gate_stopwords_en),
+                max_lines=int(config.pure_menu_gate.pure_menu_gate_max_lines),
+                min_match_ratio=float(config.pure_menu_gate.pure_menu_gate_min_match_ratio),
+            )
+        )
         self._runtime = OcrReaderRuntime(enabled=config.ocr_reader_enabled)
         self._capture_profiles: dict[str, ParsedOcrCaptureProcessConfig] = {}
         self._last_memory_reader_text_at = 0.0
