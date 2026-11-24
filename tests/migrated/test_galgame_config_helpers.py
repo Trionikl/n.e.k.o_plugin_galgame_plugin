@@ -89,7 +89,9 @@ def test_galgame_config_groups_fields_and_keeps_flat_compatibility(
         memory_reader_hook_codes=["/HSN-4@1234"],
     )
 
-    assert len(fields(GalgameConfig)) == 9
+    # 9 исходных групп + 4 новые (game_mode, smart_reading, llm_routing,
+    # pure_menu_gate) = 13.
+    assert len(fields(GalgameConfig)) == 13
     assert cfg.bridge.bridge_root == tmp_path / "bridge"
     assert cfg.bridge_root == tmp_path / "bridge"
     assert cfg.bridge.auto_open_ui is True

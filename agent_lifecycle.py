@@ -212,6 +212,219 @@ class AgentLifecycleMixin:
         self._last_delivered_summary_seq = 0
         self._last_delivered_summary_scene_id = ""
         self._agent_reply_lock: asyncio.Lock | None = None
+        # ─── SmartReadingPipeline: умное чтение (дебаунс + LLM + стриминг TTS) ─
+        # Один инстанс на весь рантайм агента. Колбэки (llm_fn/tts_fn/interrupt)
+        # подвешиваются на существующие инфраструктурные пути: LLM-гейтвей
+        # (narrate_line) и прямой TTS ядра N.E.K.O (POST .../speak).
+        # Подключение ленивое: лямбды ссылаются на self, поэтому их можно
+        # определить сразу.
+        from .smart_reading_pipeline import (
+            SmartReadingPipeline as _SmartReadingPipeline,
+            SmartReadingConfig as _SmartReadingConfig,
+        )
+        self._smart_reading_pipeline: _SmartReadingPipeline = _SmartReadingPipeline(
+            config=_SmartReadingConfig.from_config(config)
+            if config is not None
+            else None,
+            llm_fn=self._smart_reading_llm_fn,
+            tts_fn=self._smart_reading_tts_fn,
+            interrupt_fn=self._smart_reading_interrupt_fn,
+            on_chunk=self._smart_reading_on_chunk,
+            time_fn=time.monotonic,
+            logger=logger,
+        )
+        # LLM-роутинг (Slot 1/2 + авто-фоллбек на 429).
+        from .llm_routing import LLMRoutingResolver as _LLMRoutingResolver
+        routing_cfg = getattr(config, "llm_routing", None) if config is not None else None
+        self._llm_routing: _LLMRoutingResolver = (
+            _LLMRoutingResolver.from_config(routing_cfg)
+            if routing_cfg is not None
+            else _LLMRoutingResolver()
+        )
+
+    # ─── SmartReadingPipeline: колбэки (LLM / TTS / barge-in / on_chunk) ────
+    # Инстанс пайплайна создаётся в __init__; эти методы — подвешенные на него
+    # лямбды. Они обращаются к существующей инфраструктуре агента (LLM-гейтвей
+    # и прямой TTS ядра N.E.K.O), поэтому реального дублирования не создают.
+
+    async def _smart_reading_llm_fn(self, text: str, context: dict[str, Any]) -> Any:
+        """LLM-стадия: прогнать реплику через гейтвей (narrate_line).
+
+        Использует тот же LLM-фильтр, что и «agent»-пайплайн нарратора:
+        очищает UI-шум и переводит. При ошибке уведомляем LLM-роутинг
+        (для авто-фоллбека на слот 2 при 429/timeout).
+        """
+        gateway = getattr(self, "_llm_gateway", None)
+        narrate = getattr(gateway, "narrate_line", None) if gateway is not None else None
+        routing = getattr(self, "_llm_routing", None)
+        if not callable(narrate):
+            # Гейтвей недоступен: возвращаем сырой текст (degraded).
+            if routing is not None:
+                routing.notify_error(None, message="gateway_unavailable")
+            return {"narration": text}
+        try:
+            res = await narrate(
+                {"lines": text.splitlines(), "scene_id": str(context.get("scene_id") or "")}
+            )
+        except Exception as exc:  # noqa: BLE001 — уведомляем роутинг и пробрасываем
+            if routing is not None:
+                routing.notify_error(exc, message=str(exc))
+            raise
+        if routing is not None:
+            routing.notify_success()
+        return res
+
+    async def _smart_reading_tts_fn(self, text: str):
+        """TTS-стадия: стриминг audio-чанков через Edge-TTS (lazy-import).
+
+        Пробуем сконфигурированный голос, при сбое — российский дефолтный
+        (проект заточен под кириллицу). Нет сети/пакета — не роняем пайплайн,
+        просто не выдаём чанков (degraded).
+        """
+        try:
+            import edge_tts  # type: ignore  # noqa: F401 — опциональная зависимость
+        except ImportError:
+            return
+        cfg = getattr(self, "_context_config", None)
+        configured_voice = (
+            str(getattr(cfg, "narrator_tts_voice", "") or "") if cfg is not None else ""
+        )
+        seen: set[str] = set()
+        voices: list[str] = []
+        for voice in (configured_voice, "ru-RU-DmitryNeural"):
+            if voice and voice not in seen:
+                seen.add(voice)
+                voices.append(voice)
+        for voice in voices:
+            try:
+                communicate = edge_tts.Communicate(text, voice)
+                got_chunk = False
+                async for chunk in communicate.stream():
+                    if chunk.get("type") == "audio":
+                        data = chunk.get("data") or b""
+                        if data:
+                            got_chunk = True
+                            yield data
+                if got_chunk:
+                    return
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                # Один голос/сеть не удалась — пробуем следующий (дефолт).
+                continue
+        return
+
+    def _smart_reading_interrupt_fn(self) -> None:
+        """Barge-in: попросить ядро N.E.K.O прервать текущее TTS-воспроизведение.
+
+        Серверное прерывание: прямой TTS-пайплайн ядра принимает «пустую»
+        реплику с ``interrupt_audio=true`` и останавливает очередь. Best-effort:
+        нужен работающий event-loop и direct-пайплайн; иначе — только отмена
+        локальной задачи пайплайна (это уже делает сам SmartReadingPipeline).
+        """
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        try:
+            from .agent_narrator import _narrator_direct_tts_speak
+            conf = self._narrator_config()
+            if str(conf.get("pipeline", "agent") or "agent") != "direct":
+                return
+            task = asyncio.ensure_future(_narrator_direct_tts_speak(conf, ""))
+            task.add_done_callback(lambda t: None)  # не держать ссылку
+        except Exception:
+            # Barge-in best-effort: сбой не фатален для основного конвейера.
+            pass
+
+    def _smart_reading_on_chunk(
+        self, generation_id: int, chunk: bytes, is_first: bool
+    ) -> None:
+        """Поток audio-чанков Edge-TTS.
+
+        В текущей архитектке звук уже передаётся ядром N.E.K.O через speak-
+        эндпоинт (agent/direct пайплайн), поэтому прямой стриминг здесь —
+        резервный путь. Хук сохранён как точка расширения: по умолчанию
+        фиксируем чанки в трейсе (для отладки латентности первого чанка).
+        """
+        try:
+            self._trace_runtime(
+                f"smart_reading: audio chunk gen={generation_id} "
+                f"first={is_first} bytes={len(chunk)}"
+            )
+        except Exception:
+            pass
+
+    def _shutdown_smart_reading_pipeline(self) -> None:
+        """Остановить SmartReadingPipeline (barge-in + отмена висящих задач)."""
+        pipeline = getattr(self, "_smart_reading_pipeline", None)
+        if pipeline is None:
+            return
+        try:
+            pipeline.shutdown()
+        except Exception as exc:  # noqa: BLE001 — shutdown best-effort
+            logger = getattr(self, "_logger", None)
+            if logger is not None:
+                try:
+                    logger.warning("smart_reading shutdown failed: {}", exc)
+                except Exception:
+                    pass
+
+    async def _maybe_submit_smart_reading(
+        self,
+        shared: dict[str, Any],
+        snapshot: dict[str, Any],
+        now: float,
+    ) -> None:
+        """Подавать текущую стабильную реплику в SmartReadingPipeline.
+
+        Вызывается каждый тик из :meth:`tick`. Лёгкая проверка: берём
+        effective current line, фильтруем по режиму (reader-режимы) и
+        подаём текст в пайплайн. Debounce/отмена/generation/barge-in — внутри.
+        """
+        pipeline = getattr(self, "_smart_reading_pipeline", None)
+        if pipeline is None:
+            return
+        cfg = getattr(self, "_context_config", None)
+        if cfg is not None and not getattr(pipeline, "config", None).enabled:
+            return
+        mode = str(shared.get("mode") or "").strip().lower()
+        # Умное чтение — для reader-режимов (нужен голосовой сопровожд.).
+        if mode not in {"narrator", "companion", "choice_advisor"}:
+            return
+        # Resolve effective current line (defensive local import: no cycle).
+        try:
+            from .context_builder import resolve_effective_current_line
+            entry = resolve_effective_current_line(shared)
+        except Exception:
+            entry = None
+        if not isinstance(entry, dict):
+            # Fallback: raw snapshot line.
+            text = str(snapshot.get("text") or "").strip()
+            scene_id = str(snapshot.get("scene_id") or "")
+            if not text:
+                return
+        else:
+            text = str(entry.get("text") or "").strip()
+            scene_id = str(entry.get("scene_id") or "")
+            if not text:
+                return
+        screen_type = ""
+        try:
+            ocr_runtime = shared.get("ocr_reader_runtime")
+            if isinstance(ocr_runtime, dict):
+                screen_type = str(ocr_runtime.get("screen_type") or "")
+        except Exception:
+            screen_type = ""
+        try:
+            await pipeline.submit(text, screen_type=screen_type)
+        except Exception as exc:  # noqa: BLE001 — не роняем тик агента
+            logger = getattr(self, "_logger", None)
+            if logger is not None:
+                try:
+                    logger.debug("smart_reading submit failed: {}", exc)
+                except Exception:
+                    pass
 
     def _reset_consult_state(self) -> None:
         self._last_cat_consult_ts = 0.0
@@ -601,6 +814,7 @@ class AgentLifecycleMixin:
 
     async def shutdown(self) -> None:
         self._ensure_loop_affinity()
+        self._shutdown_smart_reading_pipeline()
         await self._reset_runtime_state(cancel_host_task=True, clear_retry=True)
         self._clear_hard_error()
         self._scene_tracker.reset()

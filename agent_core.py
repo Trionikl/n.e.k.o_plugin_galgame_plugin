@@ -216,6 +216,13 @@ class GameLLMAgent(
         visible_choices = list(snapshot.get("choices", []))
         status = self._compute_status(shared)
 
+        # ─── SmartReadingPipeline: подать текущую стабильную реплику ────────
+        # Debounce + отмена + generation-валидация + barge-in живут внутри
+        # пайплайна; здесь только подаём свежий текст (лёгкая операция).
+        # Работает в reader-режиме (narrator/companion/choice_advisor), когда
+        # есть текущая строка и режим — не silent-стоп по фокусу.
+        self._maybe_submit_smart_reading(shared, snapshot, now)
+
         if status == AGENT_STATUS_ACTIVE and not self._should_actuate(shared):
             if (
                 self._actuation is not None
