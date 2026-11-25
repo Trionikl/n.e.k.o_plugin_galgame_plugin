@@ -133,6 +133,7 @@ from .ocr_text_normalize import (
     _score_ocr_text,
     _should_insert_ascii_space,
     _significant_char_count,
+    _strip_left_edge_ocr_artifact,
     _stripped_ocr_lines,
     _weighted_ocr_score,
 )
@@ -333,6 +334,7 @@ __all__ = [
     "_restore_cyrillic_homoglyphs",
     "_score_ocr_text",
     "_should_insert_ascii_space",
+    "_strip_left_edge_ocr_artifact",
     "_significant_char_count",
     "_store_rapidocr_runtime_cache",
     "_stripped_ocr_lines",

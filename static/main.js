@@ -4626,6 +4626,37 @@ function applyModeVisibility(mode) {
   hero.classList.toggle('mode-narrator', mode === 'narrator');
 }
 
+// ---- Пульт 70/30: композитный переключатель из 3 кнопок ----
+// Сопровождение = companion + pipeline agent + захват ON.
+// Рассказчик    = narrator + pipeline direct + захват ON.
+// Выключить     = silent + pipeline off + захват OFF (полная остановка).
+function derivePlaybackFromStatus(status = {}) {
+  const mode = String(status.mode || '');
+  const pipeline = normalizeTtsPipeline(status.tts_output_pipeline || 'agent');
+  const capture = status.capture_enabled !== false;
+  if (mode === 'companion' && pipeline === 'agent' && capture) return 'companion';
+  if (mode === 'narrator' && pipeline === 'direct' && capture) return 'narrator';
+  if (mode === 'silent' && pipeline === 'off' && !capture) return 'off';
+  // Промежуточное состояние (комбинация не из трёх пресетов): подсветку
+  // не показываем, но кнопки остаются активными.
+  return '';
+}
+
+function updatePlaybackSwitchControl(playback, { ready = true } = {}) {
+  const wrap = document.getElementById('mPlaybackSwitch');
+  if (!wrap) {
+    return;
+  }
+  wrap.dataset.active = ready ? playback : '';
+  wrap.dataset.ready = ready ? 'true' : 'false';
+  wrap.querySelectorAll('.m-seg-btn').forEach((btn) => {
+    const on = ready && btn.dataset.playback === playback;
+    btn.classList.toggle('active', on);
+    btn.disabled = !ready;
+    btn.setAttribute('aria-disabled', ready ? 'false' : 'true');
+  });
+}
+
 function updateModeSwitchControl(currentMode, { ready = true } = {}) {
   const modeSwitchEl = document.getElementById('modeSwitch');
   if (!modeSwitchEl) {
@@ -4733,6 +4764,7 @@ function renderStatus(status) {
   syncSettingsChecked('traceToggle', Boolean(status.trace_logging_enabled));
   updateModeSwitchControl(currentMode);
   updateTtsPipelineSwitchControl(normalizeTtsPipeline(status.tts_output_pipeline || selectedTtsPipeline || 'agent'));
+  updatePlaybackSwitchControl(derivePlaybackFromStatus(status));
   const currentSpeed = status.advance_speed || 'medium';
   document.querySelectorAll('#speedSwitch .speed-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.speed === currentSpeed);
@@ -6301,6 +6333,14 @@ function renderWinocrLangBar(status) {
     btn.setAttribute('aria-checked', lang === value ? 'true' : 'false');
     btn.setAttribute('tabindex', lang === value ? '0' : '-1');
   });
+  // Пульт 70/30: зеркало подсветки на современный переключатель.
+  const mSwitch = document.getElementById('mWinocrLangSwitch');
+  if (mSwitch) {
+    mSwitch.querySelectorAll('.m-seg-btn').forEach((btn) => {
+      const value = String(btn.dataset.lang || '');
+      btn.classList.toggle('active', lang === value);
+    });
+  }
 }
 
 async function setWinocrLang(lang) {
@@ -7078,6 +7118,15 @@ function formatInsightMeta(payload) {
 
 function renderAgentStatus(payload) {
   latestAgentStatus = payload || latestAgentStatus;
+  // Наррация через агента (proactive push) тоже должна попадать в карточку
+  // «Ответ агента»: last_outbound_message.content = последнее отправленное
+  // сообщение (narration / agent_reply). Ручные ответы askAgent/setStandby
+  // обновляют latestAgentReply отдельно.
+  const lastOutbound = (payload && payload.last_outbound_message) || {};
+  const outboundContent = String(lastOutbound.content || '').trim();
+  if (outboundContent) {
+    latestAgentReply = outboundContent;
+  }
   const replyNode = document.getElementById('agentReplyText');
   renderPreservingScroll(replyNode, () => {
     replyNode.textContent = latestAgentReply;
@@ -8746,107 +8795,152 @@ document.getElementById('refreshBtn').addEventListener('click', async () => {
   });
 });
 // ---- Системный промпт спутницы (Режим Agent): чтение / edit / save / reset ----
+// Два набора контролов: классика (#agentPrompt*) и пульт 70/30 (#mAgentPrompt*).
+// Единые флаги agentPromptEditing / agentPromptLastLoaded, синхронизация текста
+// между всеми найденными textarea.
 let agentPromptEditing = false;
 let agentPromptLastLoaded = '';
 
+const AGENT_PROMPT_SETS = [
+  {
+    input: 'agentPromptInput',
+    editBtn: 'agentPromptEditBtn',
+    saveBtn: 'agentPromptSaveBtn',
+    cancelBtn: 'agentPromptCancelBtn',
+    resetBtn: 'agentPromptResetBtn',
+  },
+  {
+    input: 'mAgentPromptInput',
+    editBtn: 'mAgentPromptEditBtn',
+    saveBtn: 'mAgentPromptSaveBtn',
+    cancelBtn: 'mAgentPromptCancelBtn',
+    resetBtn: 'mAgentPromptResetBtn',
+  },
+];
+
+function agentPromptResolve(set) {
+  return {
+    input: document.getElementById(set.input),
+    editBtn: document.getElementById(set.editBtn),
+    saveBtn: document.getElementById(set.saveBtn),
+    cancelBtn: document.getElementById(set.cancelBtn),
+    resetBtn: document.getElementById(set.resetBtn),
+  };
+}
+
+function agentPromptSetsResolved() {
+  return AGENT_PROMPT_SETS
+    .map(agentPromptResolve)
+    .filter((controls) => controls.input);
+}
+
+function agentPromptSyncAllInputs() {
+  AGENT_PROMPT_SETS.forEach((set) => {
+    const input = document.getElementById(set.input);
+    if (input) {
+      input.value = agentPromptLastLoaded;
+    }
+  });
+}
+
 function agentPromptState() {
-  const input = document.getElementById('agentPromptInput');
-  const editBtn = document.getElementById('agentPromptEditBtn');
-  const saveBtn = document.getElementById('agentPromptSaveBtn');
-  const cancelBtn = document.getElementById('agentPromptCancelBtn');
-  const resetBtn = document.getElementById('agentPromptResetBtn');
-  return { input, editBtn, saveBtn, cancelBtn, resetBtn };
+  // Первый найденный набор (для совместимости со старыми вызовами).
+  const resolved = agentPromptSetsResolved();
+  return resolved.length ? resolved[0] : { input: null };
 }
 
 function agentPromptSetButtonsState() {
-  const { input, editBtn, saveBtn, cancelBtn, resetBtn } = agentPromptState();
-  if (!input) return;
-  input.readOnly = !agentPromptEditing;
-  if (editBtn) editBtn.hidden = agentPromptEditing;
-  if (saveBtn) saveBtn.hidden = !agentPromptEditing;
-  if (cancelBtn) cancelBtn.hidden = !agentPromptEditing;
-  if (resetBtn) resetBtn.hidden = !agentPromptEditing;
+  agentPromptSetsResolved().forEach(({ input, editBtn, saveBtn, cancelBtn, resetBtn }) => {
+    input.readOnly = !agentPromptEditing;
+    if (editBtn) editBtn.hidden = agentPromptEditing;
+    if (saveBtn) saveBtn.hidden = !agentPromptEditing;
+    if (cancelBtn) cancelBtn.hidden = !agentPromptEditing;
+    if (resetBtn) resetBtn.hidden = !agentPromptEditing;
+  });
 }
 
 async function refreshAgentPrompt({ silent = false } = {}) {
-  const { input } = agentPromptState();
-  if (!input) return;
+  const resolved = agentPromptSetsResolved();
+  if (!resolved.length) return;
   if (agentPromptEditing) return; // не затираем ввод пользователя
   const data = await safeCall('galgame_get_agent_prompt', {});
   if (data && !data.degraded && typeof data.prompt === 'string') {
     agentPromptLastLoaded = data.prompt;
-    input.value = data.prompt;
+    agentPromptSyncAllInputs();
   } else if (!silent) {
     setFlash(uiT('ui.flash.agent_prompt_load_failed', 'Не удалось загрузить системный промпт спутницы.'), 'warning');
   }
 }
 
 function initAgentPromptControls() {
-  const { input, editBtn, saveBtn, cancelBtn, resetBtn } = agentPromptState();
-  if (!input) return;
+  if (!agentPromptSetsResolved().length) return;
   agentPromptSetButtonsState();
-  if (editBtn) {
-    editBtn.addEventListener('click', () => {
-      if (!window.confirm(uiT('ui.confirm.prompt_unlock', 'Разблокировать редактирование системного промпта спутницы?'))) {
-        return;
-      }
-      agentPromptEditing = true;
-      agentPromptSetButtonsState();
-      input.focus();
-    });
-  }
-  if (saveBtn) {
-    saveBtn.addEventListener('click', async () => {
-      const prompt = String(input.value || '').trim();
-      if (!prompt) {
-        setFlash(uiT('ui.flash.agent_prompt_empty', 'Текст промпта не может быть пустым.'), 'error');
-        return;
-      }
-      if (!window.confirm(uiT('ui.confirm.prompt_save', 'Применить новый промпт на лету? Изменение вступит в силу со следующего LLM-цикла.'))) {
-        return;
-      }
-      saveBtn.disabled = true;
-      try {
-        const data = await callPlugin('galgame_set_agent_prompt', { prompt });
-        agentPromptEditing = false;
-        agentPromptLastLoaded = String(data && data.prompt != null ? data.prompt : prompt);
-        input.value = agentPromptLastLoaded;
+  AGENT_PROMPT_SETS.forEach((set) => {
+    const { input, editBtn, saveBtn, cancelBtn, resetBtn } = agentPromptResolve(set);
+    if (!input) return;
+    if (editBtn) {
+      editBtn.addEventListener('click', () => {
+        if (!window.confirm(uiT('ui.confirm.prompt_unlock', 'Разблокировать редактирование системного промпта спутницы?'))) {
+          return;
+        }
+        agentPromptEditing = true;
         agentPromptSetButtonsState();
-        setFlash(uiT('ui.flash.agent_prompt_saved', 'Системный промпт спутницы обновлен.'), 'success');
-      } catch (error) {
-        setFlash(error instanceof Error ? error.message : String(error), 'error');
-      } finally {
-        saveBtn.disabled = false;
-      }
-    });
-  }
-  if (cancelBtn) {
-    cancelBtn.addEventListener('click', () => {
-      agentPromptEditing = false;
-      input.value = agentPromptLastLoaded;
-      agentPromptSetButtonsState();
-    });
-  }
-  if (resetBtn) {
-    resetBtn.addEventListener('click', async () => {
-      if (!window.confirm(uiT('ui.confirm.prompt_reset', 'Вернуть стандартный заводской промпт спутницы?'))) {
-        return;
-      }
-      resetBtn.disabled = true;
-      try {
-        const data = await callPlugin('galgame_reset_agent_prompt', {});
+        input.focus();
+      });
+    }
+    if (saveBtn) {
+      saveBtn.addEventListener('click', async () => {
+        const prompt = String(input.value || '').trim();
+        if (!prompt) {
+          setFlash(uiT('ui.flash.agent_prompt_empty', 'Текст промпта не может быть пустым.'), 'error');
+          return;
+        }
+        if (!window.confirm(uiT('ui.confirm.prompt_save', 'Применить новый промпт на лету? Изменение вступит в силу со следующего LLM-цикла.'))) {
+          return;
+        }
+        saveBtn.disabled = true;
+        try {
+          const data = await callPlugin('galgame_set_agent_prompt', { prompt });
+          agentPromptEditing = false;
+          agentPromptLastLoaded = String(data && data.prompt != null ? data.prompt : prompt);
+          agentPromptSyncAllInputs();
+          agentPromptSetButtonsState();
+          setFlash(uiT('ui.flash.agent_prompt_saved', 'Системный промпт спутницы обновлен.'), 'success');
+        } catch (error) {
+          setFlash(error instanceof Error ? error.message : String(error), 'error');
+        } finally {
+          saveBtn.disabled = false;
+        }
+      });
+    }
+    if (cancelBtn) {
+      cancelBtn.addEventListener('click', () => {
         agentPromptEditing = false;
-        agentPromptLastLoaded = String(data && data.prompt != null ? data.prompt : '');
-        input.value = agentPromptLastLoaded;
+        agentPromptSyncAllInputs();
         agentPromptSetButtonsState();
-        setFlash(uiT('ui.flash.agent_prompt_reset', 'Системный промпт сброшен к заводскому значению.'), 'success');
-      } catch (error) {
-        setFlash(error instanceof Error ? error.message : String(error), 'error');
-      } finally {
-        resetBtn.disabled = false;
-      }
-    });
-  }
+      });
+    }
+    if (resetBtn) {
+      resetBtn.addEventListener('click', async () => {
+        if (!window.confirm(uiT('ui.confirm.prompt_reset', 'Вернуть стандартный заводской промпт спутницы?'))) {
+          return;
+        }
+        resetBtn.disabled = true;
+        try {
+          const data = await callPlugin('galgame_reset_agent_prompt', {});
+          agentPromptEditing = false;
+          agentPromptLastLoaded = String(data && data.prompt != null ? data.prompt : '');
+          agentPromptSyncAllInputs();
+          agentPromptSetButtonsState();
+          setFlash(uiT('ui.flash.agent_prompt_reset', 'Системный промпт сброшен к заводскому значению.'), 'success');
+        } catch (error) {
+          setFlash(error instanceof Error ? error.message : String(error), 'error');
+        } finally {
+          resetBtn.disabled = false;
+        }
+      });
+    }
+  });
 }
 
 initAgentPromptControls();
@@ -9654,6 +9748,36 @@ document.querySelectorAll('#modeSwitch .mode-btn, #mModeSwitch .m-seg-btn').forE
   });
 });
 
+// Пульт 70/30: композитные кнопки режима (Сопровождение / Рассказчик / Выключить).
+document.querySelectorAll('#mPlaybackSwitch .m-seg-btn').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const playback = btn.dataset.playback;
+    if (!playback) {
+      return;
+    }
+    try {
+      await callPlugin('galgame_set_playback_mode', { playback });
+      setFlash(
+        uiTf('ui.flash.playback_set', 'Режим: {playback}', { playback }),
+        'success',
+      );
+      await refreshAll({ preserveFlash: true, forceInsights: true });
+    } catch (error) {
+      setFlash(error instanceof Error ? error.message : String(error), 'error');
+    }
+  });
+});
+
+// Пульт 70/30: язык Windows OCR (RU / EN / AUTO).
+document.querySelectorAll('#mWinocrLangSwitch .m-seg-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const lang = String(btn.dataset.lang || '');
+    if (lang) {
+      setWinocrLang(lang);
+    }
+  });
+});
+
 document.querySelectorAll('#speedSwitch .speed-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     const speed = btn.dataset.speed;
@@ -9697,6 +9821,24 @@ if (advancedToggleBtn) {
         if (firstRunGuide) {
           firstRunGuide.hidden = true;
         }
+      }
+    }
+  });
+}
+
+// Пульт 70/30: тоггл панели расширенных настроек.
+const mAdvancedToggleBtn = document.getElementById('mAdvancedToggleBtn');
+if (mAdvancedToggleBtn) {
+  mAdvancedToggleBtn.addEventListener('click', () => {
+    const el = document.getElementById('mAdvancedSettings');
+    if (!el) {
+      return;
+    }
+    el.hidden = !el.hidden;
+    if (!el.hidden) {
+      refreshAgentPrompt({ silent: true });
+      if (latestStatus) {
+        renderWinocrLangBar(latestStatus);
       }
     }
   });

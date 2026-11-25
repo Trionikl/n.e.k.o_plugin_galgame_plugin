@@ -453,8 +453,9 @@ class AgentSyncMixin:
                     "AGENT",
                     "Сообщение/пуш успешно доставлен",
                     {
-                        "text": str(outbound.get("text") or "")[:120],
-                        "role": str(outbound.get("role") or ""),
+                        "content": str(outbound.get("content") or "")[:120],
+                        "kind": str(outbound.get("kind") or ""),
+                        "status": "delivered",
                     },
                 )
             except Exception:

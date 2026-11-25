@@ -197,6 +197,7 @@ from .plugin_entries.galgame_set_ocr_capture_profile import _GalgameSetOcrCaptur
 from .plugin_entries.galgame_set_ocr_screen_templates import _GalgameSetOcrScreenTemplatesMixin
 from .plugin_entries.galgame_set_ocr_timing import _GalgameSetOcrTimingMixin
 from .plugin_entries.galgame_set_ocr_window_target import _GalgameSetOcrWindowTargetMixin
+from .plugin_entries.galgame_set_playback_mode import _GalgameSetPlaybackModeMixin
 from .plugin_entries.galgame_set_pure_menu_gate import _GalgameSetPureMenuGateMixin
 from .plugin_entries.galgame_set_rapidocr_lang import _GalgameSetRapidocrLangMixin
 from .plugin_entries.galgame_set_winocr_lang import _GalgameSetWinocrLangMixin
@@ -347,6 +348,7 @@ class GalgamePlugin(
     _GalgameSetOcrScreenTemplatesMixin,
     _GalgameSetOcrTimingMixin,
     _GalgameSetOcrWindowTargetMixin,
+    _GalgameSetPlaybackModeMixin,
     _GalgameSetPureMenuGateMixin,
     _GalgameSetRapidocrLangMixin,
     _GalgameSetWinocrLangMixin,

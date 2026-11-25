@@ -798,6 +798,84 @@ def _join_ocr_segments(parts: list[str]) -> str:
     return rendered
 
 
+# Одна заглавная, приклеенная к следующему слову без пробела:
+# «ТАнальная» (Т + Анальная), «VAkiyama» (V + Akiyama).
+_LEFT_EDGE_GLUE_RE = re.compile(r"^([A-ZА-ЯЁ])(?=[А-ЯЁA-Z][а-яёa-z])")
+
+
+def _strip_left_edge_ocr_artifact(
+    text: str, boxes: list
+) -> tuple[str, int]:
+    """Срезать краевой артефакт левой границы ROI-кропа.
+
+    WinOCR иногда вклеивает обрезанную краем букву/глитч рамки в первое
+    слово строки без пробела. Признаки: первый бокс строки начинается
+    ЗНАЧИМО левее всех остальных боксов этой же строки (его left < 50%
+    минимального left остальных), и его текст матчится
+    _LEFT_EDGE_GLUE_RE (одна заглавная, приклеенная к буквам слова).
+    Тогда первый символ срезается. Самокалибрующийся алгоритм: не
+    зависит от ширины кропа, не трогает «Таня»/«Виктор» (у них первый
+    бокс НЕ аномально левее остальных).
+    """
+    source = str(text or "")
+    if not boxes or len(boxes) < 2:
+        return source, 0
+    line_boxes: list[list[Any]] = []
+    for box in boxes:
+        placed = False
+        for line in line_boxes:
+            anchor = line[0]
+            box_top = float(getattr(box, "top", 0.0) or 0.0)
+            box_bottom = float(getattr(box, "bottom", 0.0) or 0.0)
+            anchor_top = float(getattr(anchor, "top", 0.0) or 0.0)
+            anchor_bottom = float(getattr(anchor, "bottom", 0.0) or 0.0)
+            threshold = max(
+                (box_bottom - box_top) * 0.6,
+                (anchor_bottom - anchor_top) * 0.6,
+            )
+            vertical_gap = max(
+                abs(box_top - anchor_top), abs(box_bottom - anchor_bottom)
+            )
+            if vertical_gap <= threshold:
+                line.append(box)
+                placed = True
+                break
+        if not placed:
+            line_boxes.append([box])
+    stripped_count = 0
+    rebuilt_lines: list[str] = []
+    for line in line_boxes:
+        line.sort(key=lambda item: float(getattr(item, "left", 0.0) or 0.0))
+        first, rest = line[0], line[1:]
+        first_text = str(getattr(first, "text", "") or "").strip()
+        if rest:
+            min_rest_left = min(
+                float(getattr(item, "left", 0.0) or 0.0) for item in rest
+            )
+            first_left = float(getattr(first, "left", 0.0) or 0.0)
+            if (
+                min_rest_left > 0.0
+                and first_left < min_rest_left * 0.5
+                and first_left < min_rest_left - 1.0
+                and first_text
+                and _LEFT_EDGE_GLUE_RE.match(first_text)
+                and len(first_text) >= 3
+            ):
+                fixed = _LEFT_EDGE_GLUE_RE.sub("", first_text, count=1)
+                if fixed:
+                    first_text = fixed
+                    stripped_count += 1
+        parts = [first_text] + [
+            str(getattr(item, "text", "") or "") for item in rest
+        ]
+        rendered = _join_ocr_segments(parts)
+        if rendered:
+            rebuilt_lines.append(rendered)
+    if not stripped_count:
+        return source, 0
+    return "\n".join(rebuilt_lines), stripped_count
+
+
 def _ocr_score_weight(text: str) -> int:
     return max(_significant_char_count(text), 1)
 

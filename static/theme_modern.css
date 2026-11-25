@@ -286,6 +286,54 @@
   cursor: not-allowed;
 }
 
+/* ---- Расширенные настройки (пульт 70/30) ---- */
+.m-advanced[hidden] {
+  display: none;
+}
+.m-advanced-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.m-advanced-block + .m-advanced-block {
+  margin-top: 14px;
+}
+.m-advanced-label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.m-advanced-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#mAgentPromptInput,
+.m-advanced textarea {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  color: var(--text-header);
+  border-radius: 6px;
+  width: 100%;
+  resize: vertical;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  padding: 8px 10px;
+}
+#mAgentPromptInput[readonly] {
+  opacity: 0.75;
+}
+.m-btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+.m-btn-primary:hover {
+  filter: brightness(1.1);
+}
+
 /* ---- Полоса пайплайна: тайминги + шаги ---- */
 .m-pipeline-card {
   display: flex;

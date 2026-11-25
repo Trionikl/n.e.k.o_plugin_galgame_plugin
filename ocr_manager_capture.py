@@ -27,6 +27,13 @@ from .screen_classifier import (
 )
 
 try:
+    from .ocr_runtime_types import (
+        _strip_left_edge_ocr_artifact as _strip_left_edge_ocr_artifact,
+    )
+except ImportError:  # pragma: no cover - defensive for partial test stubs.
+    _strip_left_edge_ocr_artifact = None
+
+try:
     from PIL import Image as _PIL_IMAGE_MODULE
 
     _PIL_RESAMPLING = getattr(_PIL_IMAGE_MODULE, "Resampling", None)
@@ -1227,6 +1234,30 @@ class CaptureMixin:
             ocr_skipped_reason = "frame_unchanged"
         else:
             extraction = self._extract_text_from_image(frame, plan=plan)
+            # Срез краевого артефакта левой границы ROI: WinOCR иногда
+            # вклеивает обрезанную букву/глитч рамки в первое слово строки
+            # («ТАнальная», «VAkiyama»). Чистим ДО записи в frame-кэш, чтобы
+            # stability-счётчик питался уже чистым текстом.
+            if _strip_left_edge_ocr_artifact is not None:
+                try:
+                    _fixed_text, _stripped = _strip_left_edge_ocr_artifact(
+                        str(extraction.text or ""),
+                        list(extraction.boxes or []),
+                    )
+                    if _stripped:
+                        extraction.text = _fixed_text
+                        try:
+                            from .trace_log import trace as _trace_log_write
+
+                            _trace_log_write(
+                                "OCR",
+                                f"Срезан краевой артефакт слева ({_stripped} строк)",
+                                {"stripped_lines": _stripped},
+                            )
+                        except Exception:
+                            pass
+                except Exception:
+                    pass
             if (
                 bool(getattr(self._config, "ocr_reader_frame_cache_enabled", True))
                 and capture_hash

@@ -69,6 +69,15 @@ def _strip_code_fences(raw_text: str) -> str:
     return text
 
 
+def _is_ocr_input_echo(text: str, joined_input: str) -> bool:
+    """True, если модель вернула эхо OCR-входа (процитировала user-сообщение)."""
+    def _norm(value: str) -> str:
+        return re.sub(r"\s+", "", str(value or "")).lower()
+    if not joined_input:
+        return False
+    return _norm(text) == _norm(joined_input)
+
+
 def _bounded_prompt_text(value: object, *, max_tokens: int) -> str:
     text = _as_str(value, str(value))
     return truncate_tokens_heuristic(
@@ -326,12 +335,46 @@ class GalgameLLMBackend:
             self._build_messages(operation, context),
             context,
         )
+        if operation == "narrate_line":
+            return await self._invoke_narrate_line(messages=messages, context=context)
         raw_text = await self._invoke_json_with_correction(
             operation=operation,
             messages=messages,
         )
         parsed = self._parse_json_object(raw_text)
         return self._normalize_result(operation, parsed, context)
+
+    async def _invoke_narrate_line(
+        self,
+        *,
+        messages: list[dict[str, Any]],
+        context: dict[str, Any],
+    ) -> dict[str, Any]:
+        """narrate_line: JSON-контракт с мягким фолбэком на голый текст.
+
+        Кастомный промпт спутницы просит 1-2 предложения текстом; маленькая
+        модель часто игнорирует JSON-суффикс. Вместо correction-запроса и
+        деградации до эха OCR-входа принимаем текстовый ответ как наррацию.
+        Чистое эхо входа (модель процитировала user-сообщение) -> пустая
+        наррация: agent_narrator молча пропустит реплику (empty-drop).
+        """
+        raw_text = await self._call_model(operation="narrate_line", messages=messages)
+        try:
+            parsed = self._parse_json_object(raw_text)
+            return self._normalize_result("narrate_line", parsed, context)
+        except SdkError:
+            pass
+        joined_input = "\n".join(
+            str(item) for item in list(context.get("lines") or [])
+        ).strip()
+        text = _strip_code_fences(str(raw_text or "")).strip()
+        if text.startswith("Raw OCR dialogue box text:"):
+            text = text.split(":", 1)[1].strip()
+        if text and _is_ocr_input_echo(text, joined_input):
+            return {"narration": ""}
+        if text:
+            return {"narration": text[:2000]}
+        raise SdkError("narrate_line produced empty output")
 
     async def _invoke_json_with_correction(
         self,
@@ -635,6 +678,18 @@ class GalgameLLMBackend:
         инструкция.
         """
         override = get_agent_prompt_override()
+        try:
+            from .trace_log import trace as _trace_log_write
+
+            _trace_log_write(
+                "LLM",
+                "narrate_line system prompt: "
+                f"{'custom' if override else 'default'} "
+                f"(chars={len(override) if override else 0})",
+                {"prompt_source": "custom" if override else "default"},
+            )
+        except Exception:
+            pass
         if override:
             return (
                 f"{override}\n\n"

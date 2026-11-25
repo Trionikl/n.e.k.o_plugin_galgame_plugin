@@ -925,6 +925,7 @@
             <button id="mTraceClearBtn" class="m-btn" type="button" title="Очистить лог" data-i18n-title="ui.trace.clear">🗑️</button>
             <span class="m-badge" id="mWindowBadge" title="Текущее окно игры">🎮 <span id="mWindowName">—</span></span>
             <button id="mWindowSelectBtn" class="m-btn" type="button" data-first-run-action="select_ocr_window" data-i18n="ui.button.select_window_short">Выбрать</button>
+            <button id="mAdvancedToggleBtn" class="m-btn" type="button" data-i18n="ui.advanced.settings">Расширенные настройки</button>
           </div>
         </header>
 
@@ -932,15 +933,10 @@
           <!-- Левая колонка (70%): пульт и live-монитор -->
           <div class="m-col-left">
             <section class="m-card m-controls-card">
-              <div class="m-seg" id="mModeSwitch">
-                <button class="m-seg-btn" data-mode="companion" type="button" data-i18n="ui.mode.companion">Сопровождение</button>
-                <button class="m-seg-btn" data-mode="narrator" type="button" data-i18n="ui.mode.narrator">Рассказчик</button>
-                <button class="m-seg-btn" data-mode="silent" type="button" data-i18n="ui.mode.silent">Тихий</button>
-              </div>
-              <div class="m-seg" id="mTtsSwitch">
-                <button class="m-seg-btn" data-pipeline="agent" type="button" data-i18n="ui.tts.pipeline.agent">Через Агента</button>
-                <button class="m-seg-btn" data-pipeline="direct" type="button" data-i18n="ui.tts.pipeline.direct">Напрямую</button>
-                <button class="m-seg-btn" data-pipeline="off" type="button" data-i18n="ui.tts.pipeline.off">Выкл</button>
+              <div class="m-seg" id="mPlaybackSwitch" role="radiogroup" aria-label="Режим работы">
+                <button class="m-seg-btn" data-playback="companion" type="button" data-i18n="ui.mode.companion">Сопровождение</button>
+                <button class="m-seg-btn" data-playback="narrator" type="button" data-i18n="ui.mode.narrator">Рассказчик</button>
+                <button class="m-seg-btn" data-playback="off" type="button" data-i18n="ui.playback.off">Выключить</button>
               </div>
             </section>
 
@@ -976,6 +972,29 @@
 
           <!-- Правая колонка (30%): инспектор и телеметрия -->
           <div class="m-col-right">
+            <section class="m-card m-advanced" id="mAdvancedSettings" hidden>
+              <h4 class="m-card-title" data-i18n="ui.advanced.settings">Расширенные настройки</h4>
+              <div class="m-advanced-block">
+                <span class="m-advanced-label" data-i18n="ui.install.winocr.lang.label">Язык Windows OCR</span>
+                <div class="m-seg" id="mWinocrLangSwitch" role="radiogroup" aria-label="Язык Windows OCR">
+                  <button class="m-seg-btn" data-lang="ru" type="button" data-i18n="ui.install.winocr.lang.ru">RU</button>
+                  <button class="m-seg-btn" data-lang="en" type="button" data-i18n="ui.install.winocr.lang.en">EN</button>
+                  <button class="m-seg-btn" data-lang="auto" type="button" data-i18n="ui.install.winocr.lang.auto">AUTO</button>
+                </div>
+                <small class="field-note" data-i18n="ui.ocr.winocr_lang_hint_modern">По умолчанию RU — корректно читает кириллицу и латинские имена. AUTO может уйти на EN и начать транслитерировать кириллицу.</small>
+              </div>
+              <div class="m-advanced-block">
+                <span class="m-advanced-label" data-i18n="ui.settings.prompt.title">Системный промпт спутницы (Режим Agent)</span>
+                <textarea id="mAgentPromptInput" rows="6" readonly spellcheck="false" data-i18n-aria-label="ui.settings.prompt.aria"></textarea>
+                <div class="m-advanced-actions">
+                  <button id="mAgentPromptEditBtn" class="m-btn" type="button" data-i18n="ui.settings.prompt.edit">✏️ Редактировать</button>
+                  <button id="mAgentPromptSaveBtn" class="m-btn m-btn-primary" type="button" hidden data-i18n="ui.button.save">Сохранить</button>
+                  <button id="mAgentPromptCancelBtn" class="m-btn" type="button" hidden data-i18n="ui.button.cancel">Отмена</button>
+                  <button id="mAgentPromptResetBtn" class="m-btn" type="button" hidden data-i18n="ui.settings.prompt.reset">Сбросить к заводскому</button>
+                </div>
+                <small class="field-note" data-i18n="ui.settings.prompt.note">Изменения применяются к следующему циклу LLM без перезапуска.</small>
+              </div>
+            </section>
             <div id="mInspectorHost" class="m-card m-inspector-host"></div>
             <section class="m-card m-telemetry">
               <h4 class="m-card-title" data-i18n="ui.telemetry.title_modern">Статус системы</h4>
