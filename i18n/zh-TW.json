@@ -96,5 +96,7 @@
   "entries.galgame_get_push_history.name": "查詢推送歷史",
   "entries.galgame_get_push_history.description": "回傳最近脈絡推送後設資料，不包含原始臺詞文字。",
   "entries.galgame_set_tts_pipeline.name": "TTS 輸出管道",
-  "entries.galgame_set_tts_pipeline.description": "選擇 TTS 輸出管道：經 Agent、直出或關閉。"
+  "entries.galgame_set_tts_pipeline.description": "選擇 TTS 輸出管道：經 Agent、直出或關閉。",
+  "entries.galgame_set_winocr_lang.name": "設定 Windows OCR 語言",
+  "entries.galgame_set_winocr_lang.description": "切換系統 Windows Media OCR (winocr) 的辨識語言：auto / ru / en。語言 ru 也能正確讀取拉丁字母的角色名。"
 }

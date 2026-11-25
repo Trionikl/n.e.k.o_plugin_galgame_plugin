@@ -1356,5 +1356,10 @@
   "ui.window.window_label": "Window",
   "ui.zoom.in": "Zoom In",
   "ui.zoom.out": "Zoom Out",
-  "ui.zoom.reset": "Reset"
+  "ui.zoom.reset": "Reset",
+  "ui.install.winocr.lang.label": "Windows OCR language",
+  "ui.install.winocr.lang.group_label": "Windows OCR recognition language",
+  "ui.install.winocr.lang.auto": "Auto",
+  "ui.install.winocr.lang.ru": "Russian",
+  "ui.install.winocr.lang.en": "English"
 }

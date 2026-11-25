@@ -96,5 +96,7 @@
   "entries.galgame_get_push_history.name": "Obtener historial de envíos",
   "entries.galgame_get_push_history.description": "Devuelve metadatos recientes de envíos de contexto sin texto de diálogo original.",
   "entries.galgame_set_tts_pipeline.name": "Canaleta de salida TTS",
-  "entries.galgame_set_tts_pipeline.description": "Elige la canela de salida TTS: vía agente, directa o apagada."
+  "entries.galgame_set_tts_pipeline.description": "Elige la canela de salida TTS: vía agente, directa o apagada.",
+  "entries.galgame_set_winocr_lang.name": "Configurar idioma de Windows OCR",
+  "entries.galgame_set_winocr_lang.description": "Cambia el idioma de reconocimiento de Windows Media OCR (winocr) del sistema: auto / ru / en. El idioma ru también lee correctamente nombres de personajes en caracteres latinos."
 }

@@ -1356,5 +1356,10 @@
   "ui.window.window_label": "Окно",
   "ui.zoom.in": "Увеличить",
   "ui.zoom.out": "Уменьшить",
-  "ui.zoom.reset": "Сбросить"
+  "ui.zoom.reset": "Сбросить",
+  "ui.install.winocr.lang.label": "Язык Windows OCR",
+  "ui.install.winocr.lang.group_label": "Язык распознавания Windows OCR",
+  "ui.install.winocr.lang.auto": "Авто",
+  "ui.install.winocr.lang.ru": "Русский",
+  "ui.install.winocr.lang.en": "Английский"
 }

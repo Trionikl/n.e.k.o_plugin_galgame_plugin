@@ -96,5 +96,7 @@
   "entries.galgame_get_push_history.name": "Get push history",
   "entries.galgame_get_push_history.description": "Return recent context push metadata without raw dialogue text.",
   "entries.galgame_set_tts_pipeline.name": "TTS output pipeline",
-  "entries.galgame_set_tts_pipeline.description": "Choose the TTS output pipeline: via agent, direct, or off."
+  "entries.galgame_set_tts_pipeline.description": "Choose the TTS output pipeline: via agent, direct, or off.",
+  "entries.galgame_set_winocr_lang.name": "Set Windows OCR language",
+  "entries.galgame_set_winocr_lang.description": "Switch the system Windows Media OCR (winocr) recognition language: auto / ru / en. The ru language also reads Latin character names correctly."
 }

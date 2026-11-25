@@ -22,6 +22,14 @@ _LATIN_CHAR_RE = re.compile(r"[A-Za-z]")
 # Минимальное число букв скрипта, необходимое для уверенного переключения.
 _LANG_DETECT_MIN_EVIDENCE = 3
 
+# Сколько разных реплик с латиницей и полным отсутствием кириллицы подряд
+# нужно, чтобы auto-режим переключился с "ru" на "en". Латинские имена
+# спикеров ("Akiyama Sora М-может быть...") или шум распознавания не должны
+# уводить бэкенд с кириллицы: латиница в русской реплике почти всегда имя
+# собственное, а после переключения на "en" Windows OCR начинает
+# транслитерировать кириллицу (T-Tbl cKQ3an) — и обратно уже не вернуться.
+_LANG_SWITCH_TO_EN_STREAK = 3
+
 
 def _to_bgr_array(image: Any) -> Any:
     """Нормализует входное изображение в BGR-massiv OpenCV.
@@ -84,12 +92,69 @@ def _recognize_bytes_sync(winocr_module: Any, rgba: bytes, width: int, height: i
 
     WinRT возвращает ``_IAsyncOperation``, который нельзя передать напрямую в
     ``asyncio.run`` — только через обёртку ``winocr.to_coroutine``.
+
+    ``winocr.recognize_bytes`` внутри на каждый вызов делает
+    ``OcrEngine.try_create_from_language`` — дорогую WinRT-инициализацию
+    (на практике 0.3–1.5 c вместо обычных ~30 мс распознавания). Поэтому
+    движок кэшируется по языку: инстанс OcrEngine потокобезопасен для
+    последовательных ``recognize_async`` из одного потока захвата.
     """
     import asyncio
 
-    operation = winocr_module.recognize_bytes(rgba, width, height, lang)
+    engine = _get_ocr_engine(winocr_module, lang)
+    operation = engine.recognize_async(
+        _software_bitmap_from_rgba(winocr_module, rgba, width, height)
+    )
     result = asyncio.run(winocr_module.to_coroutine(operation))
     return _picklify(result)
+
+
+# Кэш WinRT OcrEngine по языковому тегу: пересоздание движка на каждый кадр
+# давало скачки winocr_ms 30 -> 1800 мс (инициализация вместо распознавания).
+_OCR_ENGINE_CACHE: dict[str, Any] = {}
+_OCR_ENGINE_CACHE_LOCK = threading.Lock()
+
+
+def _get_ocr_engine(winocr_module: Any, lang: str) -> Any:
+    """Возвращает закешированный OcrEngine для языка, создавая при необходимости."""
+    with _OCR_ENGINE_CACHE_LOCK:
+        engine = _OCR_ENGINE_CACHE.get(lang)
+        if engine is not None:
+            return engine
+        from winrt.windows.globalization import Language
+        from winrt.windows.media.ocr import OcrEngine
+
+        language = Language(lang)
+        if not OcrEngine.is_language_supported(language):
+            # Фолбэк на пользовательский язык OCR: поведение как у
+            # winocr.recognize_bytes (assert на неподдерживаемый язык).
+            raise RuntimeError(
+                f"winocr language not supported: {lang} "
+                "(установите языковой пакет Windows OCR, например "
+                f"'Add-WindowsCapability -Online -Name \"Language.OCR~~~{lang}-US~0.0.1.0\"')"
+            )
+        engine = OcrEngine.try_create_from_language(language)
+        if engine is None:
+            engine = OcrEngine.try_create_from_user_profile_languages()
+        if engine is None:
+            raise RuntimeError("winocr: OcrEngine could not be created")
+        _OCR_ENGINE_CACHE[lang] = engine
+        return engine
+
+
+def _software_bitmap_from_rgba(winocr_module: Any, rgba: bytes, width: int, height: int) -> Any:
+    """Собирает SoftwareBitmap RGBA8 из байтов (копия логики winocr.recognize_bytes)."""
+    from winrt.windows.graphics.imaging import BitmapPixelFormat, SoftwareBitmap
+    from winrt.windows.storage.streams import DataWriter
+
+    writer = DataWriter()
+    writer.write_bytes(rgba)
+    return SoftwareBitmap.create_copy_from_buffer(
+        writer.detach_buffer(),
+        BitmapPixelFormat.RGBA8,
+        width,
+        height,
+    )
 
 
 class WinOcrBackend:
@@ -106,6 +171,10 @@ class WinOcrBackend:
         self._lang_mode = self._normalize_lang(str(lang or "auto"))
         self._auto_lang = "ru"
         self._auto_detect_streak = 0
+        # Последний латинский кандидат при стрике на переключение ru -> en:
+        # нужен, чтобы счётчик набирали разные реплики, а не один статичный
+        # кадр с одним и тем же текстом.
+        self._last_en_candidate_text = ""
         self._logger = logger
         self._lang_lock = threading.Lock()
         self._closed = False
@@ -135,6 +204,7 @@ class WinOcrBackend:
         with self._lang_lock:
             self._lang_mode = normalized
             self._auto_detect_streak = 0
+            self._last_en_candidate_text = ""
 
     def _resolve_lang(self) -> str:
         if self._lang_mode in self._VALID_EXPLICIT_LANGS:
@@ -182,16 +252,45 @@ class WinOcrBackend:
         candidate = self._auto_lang
         if cyr >= _LANG_DETECT_MIN_EVIDENCE and cyr > lat:
             candidate = "ru"
-        elif lat >= _LANG_DETECT_MIN_EVIDENCE and lat > cyr:
+        elif (
+            lat >= _LANG_DETECT_MIN_EVIDENCE
+            and lat > cyr
+            # Асимметрия переключения: на "en" уходим только при ПОЛНОМ
+            # отсутствии кириллицы и после нескольких разных реплик подряд.
+            # Одна латинская реплика (имя спикера "Akiyama Sora ...") или
+            # смешанная строка "Akiyama Sora М-может быть..." не должны
+            # переводить бэкенд с "ru" на "en": английский Windows OCR
+            # транслитерирует кириллицу, и детект уже не восстановится.
+            and cyr == 0
+        ):
             candidate = "en"
         with self._lang_lock:
             if candidate == self._auto_lang:
                 self._auto_detect_streak = 0
                 return
-            self._auto_detect_streak += 1
-            if self._auto_detect_streak >= 2:
-                self._auto_lang = candidate
-                self._auto_detect_streak = 0
+            # Переключение с "ru" на "en" требует длинного стрика: реплики
+            # должны быть РАЗНЫМИ (текст меняется между распознаваниями),
+            # иначе одна и та же латинская строка на статичном кадре сама
+            # себе наберёт счётчик.
+            if self._auto_lang == "ru" and candidate == "en":
+                if cleaned == self._last_en_candidate_text:
+                    return
+                self._last_en_candidate_text = cleaned
+                self._auto_detect_streak += 1
+                if self._auto_detect_streak < _LANG_SWITCH_TO_EN_STREAK:
+                    return
+            elif self._auto_lang == "en" and candidate == "ru":
+                # Возврат на "ru" — немедленный при сильном свидетельстве
+                # (3+ кириллических букв): английский Windows OCR
+                # транслитерирует кириллицу, поэтому настоящая кириллица в
+                # выводе означает, что язык распознавания неверен.
+                pass
+            else:
+                self._auto_detect_streak += 1
+                if self._auto_detect_streak < 2:
+                    return
+            self._auto_lang = candidate
+            self._auto_detect_streak = 0
 
     @staticmethod
     def _words_from_result(result: dict[str, Any]) -> list[dict[str, Any]]:

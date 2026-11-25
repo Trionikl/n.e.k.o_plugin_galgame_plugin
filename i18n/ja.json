@@ -96,5 +96,7 @@
   "entries.galgame_get_push_history.name": "プッシュ履歴を取得",
   "entries.galgame_get_push_history.description": "原文台詞を含まない最近のコンテキストプッシュメタデータを返します。",
   "entries.galgame_set_tts_pipeline.name": "TTS 出力パイプライン",
-  "entries.galgame_set_tts_pipeline.description": "TTS 出力パイプラインを選択：Agent 経由、直接、またはオフ。"
+  "entries.galgame_set_tts_pipeline.description": "TTS 出力パイプラインを選択：Agent 経由、直接、またはオフ。",
+  "entries.galgame_set_winocr_lang.name": "Windows OCR 言語を設定",
+  "entries.galgame_set_winocr_lang.description": "システムの Windows Media OCR (winocr) の認識言語を切り替えます：auto / ru / en。言語 ru はラテン文字のキャラ名も正しく読み取ります。"
 }

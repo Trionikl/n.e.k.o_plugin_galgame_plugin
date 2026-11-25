@@ -1356,5 +1356,10 @@
   "ui.window.window_label": "창",
   "ui.zoom.in": "확대",
   "ui.zoom.out": "축소",
-  "ui.zoom.reset": "초기화"
+  "ui.zoom.reset": "초기화",
+  "ui.install.winocr.lang.label": "Windows OCR 언어",
+  "ui.install.winocr.lang.group_label": "Windows OCR 인식 언어",
+  "ui.install.winocr.lang.auto": "자동",
+  "ui.install.winocr.lang.ru": "러시아어",
+  "ui.install.winocr.lang.en": "영어"
 }

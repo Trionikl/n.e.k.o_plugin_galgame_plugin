@@ -45,6 +45,7 @@ ENTRY_IDS = [
     "galgame_install_textractor",
     "galgame_download_rapidocr_models",
     "galgame_set_rapidocr_lang",
+    "galgame_set_winocr_lang",
     "galgame_install_dxcam",
     "galgame_get_snapshot",
     "galgame_get_history",

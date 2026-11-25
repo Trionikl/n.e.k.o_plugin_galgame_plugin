@@ -36,6 +36,7 @@ from .models import (
     STORE_READING_RESEND_INTERVAL_SECONDS,
     STORE_READER_MODE,
     STORE_TTS_OUTPUT_PIPELINE,
+    STORE_WINOCR_LANG,
     json_copy,
 )
 from .plugin_util_helpers import _migrate_legacy_capture_backend
@@ -106,6 +107,9 @@ class GalgamePluginConfigService:
                 STORE_RAPIDOCR_AUTO_DETECT_LAST_LANG,
                 auto_detect_last_lang,
             )
+
+    def persist_winocr_lang(self, *, lang: str) -> None:
+        self._plugin._persist.persist_config_override(STORE_WINOCR_LANG, str(lang))
 
     def persist_reader_mode(self, *, reader_mode: str) -> None:
         self._plugin._persist.persist_config_override(STORE_READER_MODE, reader_mode)

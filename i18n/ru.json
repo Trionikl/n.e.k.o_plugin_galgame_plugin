@@ -96,5 +96,7 @@
   "entries.galgame_get_push_history.name": "Получить историю push-сообщений",
   "entries.galgame_get_push_history.description": "Возвращает недавние метаданные push-контекста без исходного текста реплик.",
   "entries.galgame_set_tts_pipeline.name": "Канал озвучки",
-  "entries.galgame_set_tts_pipeline.description": "Установить канал озвучки: через агента (LLM), напрямую (без LLM) или выключить."
+  "entries.galgame_set_tts_pipeline.description": "Установить канал озвучки: через агента (LLM), напрямую (без LLM) или выключить.",
+  "entries.galgame_set_winocr_lang.name": "Сменить язык Windows OCR",
+  "entries.galgame_set_winocr_lang.description": "Переключить язык системного Windows Media OCR (winocr): auto / ru / en. Язык ru корректно читает и латинские имена персонажей."
 }

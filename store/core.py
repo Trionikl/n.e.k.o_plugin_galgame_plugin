@@ -65,6 +65,7 @@ from ..models import (
     STORE_RAPIDOCR_AUTO_DETECT_LAST_LANG,
     STORE_RAPIDOCR_LANG_TYPE,
     STORE_RAPIDOCR_OCR_VERSION,
+    STORE_WINOCR_LANG,
     STORE_READING_DEBOUNCE_SECONDS,
     STORE_READING_EDGE_TTS_FIRST_CHUNK_TIMEOUT_SECONDS,
     STORE_READING_LLM_TIMEOUT_SECONDS,
@@ -243,6 +244,7 @@ class GalgameStore:
         raw_rapidocr_auto = self._read(STORE_RAPIDOCR_AUTO_DETECT_LANG, None)
         raw_rapidocr_last_lang = self._read(STORE_RAPIDOCR_AUTO_DETECT_LAST_LANG, None)
         raw_rapidocr_ocr_version = self._read(STORE_RAPIDOCR_OCR_VERSION, None)
+        raw_winocr_lang = self._read(STORE_WINOCR_LANG, None)
         raw_tts_pipeline = self._read(STORE_TTS_OUTPUT_PIPELINE, None)
         raw_game_mode = self._read(STORE_GAME_MODE, None)
         raw_hotkey_3d_combo = self._read(STORE_HOTKEY_3D_COMBO, None)
@@ -277,6 +279,11 @@ class GalgameStore:
             else ""
         )
         rapidocr_ocr_version = normalize_rapidocr_ocr_version(raw_rapidocr_ocr_version)
+        winocr_lang = (
+            str(raw_winocr_lang).strip().lower()
+            if isinstance(raw_winocr_lang, str)
+            else ""
+        )
         tts_pipeline = (
             str(raw_tts_pipeline).strip().lower()
             if isinstance(raw_tts_pipeline, str)
@@ -332,6 +339,9 @@ class GalgameStore:
                 rapidocr_ocr_version
                 if rapidocr_ocr_version in _RAPIDOCR_OCR_VERSIONS
                 else None
+            ),
+            STORE_WINOCR_LANG: (
+                winocr_lang if winocr_lang in {"auto", "ru", "en"} else None
             ),
             STORE_TTS_OUTPUT_PIPELINE: (
                 tts_pipeline

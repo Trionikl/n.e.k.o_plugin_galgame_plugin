@@ -132,7 +132,10 @@ max_unobserved_advances_before_hold = 3
 unobserved_advance_hold_duration_seconds = 0.0
 languages = "chi_sim+jpn+eng"
 # Язык системного Windows Media OCR (winocr): "auto" | "ru" | "en".
-winocr_lang = "auto"
+# Язык Windows Media OCR: "auto" | "ru" | "en". "ru" читает и латинские
+# имена спикеров; "auto" может ошибочно уйти на "en" после латинской
+# реплики и начать транслитерировать кириллицу.
+winocr_lang = "ru"
 left_inset_ratio = 0.05
 right_inset_ratio = 0.05
 top_ratio = 0.62

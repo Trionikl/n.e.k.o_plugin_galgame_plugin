@@ -6271,10 +6271,55 @@ function renderRapidOcr(status) {
   applyRapidOcrModelsGate(rapidocr);
   renderRapidOcrVersionBar(rapidocr);
   renderRapidOcrLangBar(rapidocr);
+  renderWinocrLangBar(status);
   rebindCardButton('rapidocrUseBtn', () => setOcrBackendSelection({ backendSelection: 'rapidocr' }));
   rebindCardButton('ocrBackendAutoBtn', () => setOcrBackendSelection({ backendSelection: 'auto' }));
   rebindCardButton('rapidocrModelsDownloadBtn', () => startInstall('rapidocr_models', false, { navigate: false }));
   bindRapidOcrLangButtons();
+  bindWinocrLangButtons();
+}
+
+function renderWinocrLangBar(status) {
+  const bar = document.getElementById('winocrLangBar');
+  if (!bar) {
+    return;
+  }
+  const selection = textValue(status.ocr_backend_selection || 'auto');
+  const winocrUsable = selection !== 'rapidocr';
+  bar.hidden = !winocrUsable;
+  if (!winocrUsable) {
+    return;
+  }
+  const lang = textValue(status.winocr_lang || 'auto');
+  ['Auto', 'Ru', 'En'].forEach((suffix) => {
+    const btn = document.getElementById('winocrLang' + suffix + 'Btn');
+    if (!btn) {
+      return;
+    }
+    const value = suffix.toLowerCase();
+    btn.classList.toggle('active', lang === value);
+    btn.setAttribute('aria-checked', lang === value ? 'true' : 'false');
+    btn.setAttribute('tabindex', lang === value ? '0' : '-1');
+  });
+}
+
+async function setWinocrLang(lang) {
+  const label = uiTf('ui.ocr.winocr_lang_label', 'Язык Windows OCR: {lang}', { lang });
+  try {
+    setFlash(uiTf('ui.flash.saving_named_setting', 'Сохранение {label}...', { label }), 'info');
+    await callPlugin('galgame_set_winocr_lang', { lang });
+    setFlash(uiTf('ui.flash.named_setting_saved', '{label} сохранено', { label }), 'success');
+    await refreshAll({ preserveFlash: true, forceInsights: true });
+  } catch (error) {
+    setFlash(error instanceof Error ? error.message : String(error), 'error');
+  }
+}
+
+function bindWinocrLangButtons() {
+  const map = { Auto: 'auto', Ru: 'ru', En: 'en' };
+  Object.entries(map).forEach(([suffix, lang]) => {
+    rebindCardButton('winocrLang' + suffix + 'Btn', () => setWinocrLang(lang));
+  });
 }
 
 function renderRapidOcrVersionBar(rapidocr) {

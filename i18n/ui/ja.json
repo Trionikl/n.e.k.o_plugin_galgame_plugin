@@ -1356,5 +1356,10 @@
   "ui.window.window_label": "ウィンドウ",
   "ui.zoom.in": "拡大",
   "ui.zoom.out": "縮小",
-  "ui.zoom.reset": "リセット"
+  "ui.zoom.reset": "リセット",
+  "ui.install.winocr.lang.label": "Windows OCR 言語",
+  "ui.install.winocr.lang.group_label": "Windows OCR 認識言語",
+  "ui.install.winocr.lang.auto": "自動",
+  "ui.install.winocr.lang.ru": "ロシア語",
+  "ui.install.winocr.lang.en": "英語"
 }

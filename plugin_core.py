@@ -112,6 +112,7 @@ from .models import (
     STORE_RAPIDOCR_AUTO_DETECT_LAST_LANG,
     STORE_RAPIDOCR_LANG_TYPE,
     STORE_RAPIDOCR_OCR_VERSION,
+    STORE_WINOCR_LANG,
     STORE_READING_DEBOUNCE_SECONDS,
     STORE_READING_EDGE_TTS_FIRST_CHUNK_TIMEOUT_SECONDS,
     STORE_READING_LLM_TIMEOUT_SECONDS,
@@ -198,6 +199,7 @@ from .plugin_entries.galgame_set_ocr_timing import _GalgameSetOcrTimingMixin
 from .plugin_entries.galgame_set_ocr_window_target import _GalgameSetOcrWindowTargetMixin
 from .plugin_entries.galgame_set_pure_menu_gate import _GalgameSetPureMenuGateMixin
 from .plugin_entries.galgame_set_rapidocr_lang import _GalgameSetRapidocrLangMixin
+from .plugin_entries.galgame_set_winocr_lang import _GalgameSetWinocrLangMixin
 from .plugin_entries.galgame_set_reading_debounce import _GalgameSetReadingDebounceMixin
 from .plugin_entries.galgame_set_tts_pipeline import _GalgameSetTtsPipelineMixin
 from .plugin_entries.galgame_suggest_choice import _GalgameSuggestChoiceMixin
@@ -347,6 +349,7 @@ class GalgamePlugin(
     _GalgameSetOcrWindowTargetMixin,
     _GalgameSetPureMenuGateMixin,
     _GalgameSetRapidocrLangMixin,
+    _GalgameSetWinocrLangMixin,
     _GalgameSetReadingDebounceMixin,
     _GalgameSetTtsPipelineMixin,
     _GalgameSuggestChoiceMixin,
@@ -2991,6 +2994,10 @@ class GalgamePlugin(
         value = overrides.get(STORE_RAPIDOCR_OCR_VERSION)
         if value is not None and value in {"PP-OCRv4", "PP-OCRv5"}:
             self._cfg.rapidocr.rapidocr_ocr_version = value
+
+        value = overrides.get(STORE_WINOCR_LANG)
+        if value is not None and value in {"auto", "ru", "en"}:
+            self._cfg.ocr_reader.ocr_reader_winocr_lang = value
 
         value = overrides.get(STORE_RAPIDOCR_AUTO_DETECT_LAST_LANG)
         if value is not None and value in {"ch", "japan", "korean", "en"}:

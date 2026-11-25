@@ -2869,6 +2869,9 @@ def _build_status_payload_unchecked(
         "ocr_reader_enabled": config.ocr_reader_enabled,
         "ocr_backend_selection": config.ocr_reader_backend_selection,
         "ocr_capture_backend_selection": config.ocr_reader_capture_backend,
+        "winocr_lang": str(
+            getattr(config, "ocr_reader_winocr_lang", "auto") or "auto"
+        ),
         "ocr_reader_poll_interval_seconds": config.ocr_reader_poll_interval_seconds,
         "ocr_reader_background_poll_interval_seconds": (
             config.ocr_reader_background_poll_interval_seconds
