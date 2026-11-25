@@ -63,6 +63,16 @@ def _default_window_scanner() -> list[DetectedGameWindow]:
                 "is_minimized": is_minimized,
             }
         )
+        _LOGGER.debug(
+            "[gs] EnumWindows found raw window: title=%s, class=%s, pid=%s, size=%dx%d, area=%d, is_minimized=%s",
+            title,
+            class_name,
+            pid,
+            width,
+            height,
+            area,
+            is_minimized,
+        )
 
     win32gui.EnumWindows(callback, None)
 
@@ -206,30 +216,66 @@ def _classify_window_candidate(candidate: DetectedGameWindow) -> DetectedGameWin
         candidate.eligible = False
         candidate.exclude_reason = "excluded_minimized_window"
         candidate.category = "excluded_minimized_window"
+        _LOGGER.debug(
+            "[gs] Excluded candidate (is_minimized): process=%s/%s, title=%s",
+            candidate.process_name,
+            candidate.exe_path,
+            candidate.title,
+        )
         return candidate
 
     if candidate.area and candidate.area < (400 * 300):
         candidate.eligible = False
         candidate.exclude_reason = "excluded_small_or_hidden_window"
         candidate.category = "excluded_small_or_hidden_window"
+        _LOGGER.debug(
+            "[gs] Excluded candidate (too small): process=%s/%s, title=%s, size=%dx%d, area=%d",
+            candidate.process_name,
+            candidate.exe_path,
+            candidate.title,
+            candidate.width,
+            candidate.height,
+            candidate.area,
+        )
         return candidate
 
     if _looks_like_self_window_title(candidate.title) or _looks_like_self_window_path(candidate.exe_path):
         candidate.eligible = False
         candidate.exclude_reason = "excluded_self_window"
         candidate.category = "excluded_self_window"
+        _LOGGER.debug(
+            "[gs] Excluded candidate (self): process=%s/%s, title=%s, path=%s",
+            candidate.process_name,
+            candidate.exe_path,
+            candidate.title,
+            candidate.exe_path,
+        )
         return candidate
 
     if candidate.class_name in _HELPER_CLASS_NAMES:
         candidate.eligible = False
         candidate.exclude_reason = "excluded_helper_window"
         candidate.category = "excluded_helper_window"
+        _LOGGER.debug(
+            "[gs] Excluded candidate (helper cls): process=%s/%s, cls=%s, title=%s",
+            candidate.process_name,
+            candidate.exe_path,
+            candidate.class_name,
+            candidate.title,
+        )
         return candidate
 
     if any(token in normalized_title for token in _OVERLAY_WINDOW_TITLE_SUBSTRINGS):
         candidate.eligible = False
         candidate.exclude_reason = "excluded_overlay_window"
         candidate.category = "excluded_overlay_window"
+        _LOGGER.debug(
+            "[gs] Excluded candidate (overlay title): process=%s/%s, title=%s, substrings=%s",
+            candidate.process_name,
+            candidate.exe_path,
+            candidate.title,
+            _OVERLAY_WINDOW_TITLE_SUBSTRINGS,
+        )
         return candidate
 
     if lowered_process_name and any(
@@ -238,23 +284,55 @@ def _classify_window_candidate(candidate: DetectedGameWindow) -> DetectedGameWin
         candidate.eligible = False
         candidate.exclude_reason = "excluded_overlay_window"
         candidate.category = "excluded_overlay_window"
+        _LOGGER.debug(
+            "[gs] Excluded candidate (overlay proc): process=%s/%s, title=%s, substrings=%s",
+            candidate.process_name,
+            candidate.exe_path,
+            candidate.title,
+            _OVERLAY_PROCESS_NAME_SUBSTRINGS,
+        )
         return candidate
 
     if lowered_class_name.startswith("chrome_widgetwin") and _looks_like_self_window_title(candidate.title):
         candidate.eligible = False
         candidate.exclude_reason = "excluded_self_window"
         candidate.category = "excluded_self_window"
+        _LOGGER.debug(
+            "[gs] Excluded candidate (chrome_self): process=%s/%s, cls=%s, title=%s",
+            candidate.process_name,
+            candidate.exe_path,
+            candidate.class_name,
+            candidate.title,
+        )
         return candidate
 
     if lowered_process_name and lowered_process_name in _AUTO_TARGET_DENY_PROCESS_NAMES:
         candidate.eligible = False
         candidate.exclude_reason = "excluded_non_game_process"
         candidate.category = "excluded_non_game_process"
+        _LOGGER.debug(
+            "[gs] Excluded candidate (deny list): process=%s/%s, cls=%s, title=%s, denylist=%s",
+            candidate.process_name,
+            candidate.exe_path,
+            candidate.class_name,
+            candidate.title,
+            _AUTO_TARGET_DENY_PROCESS_NAMES,
+        )
         return candidate
 
     candidate.eligible = True
     candidate.exclude_reason = ""
     candidate.category = "eligible_game_window"
+    _LOGGER.debug(
+        "[gs] Qualified candidate: process=%s/%s, cls=%s, title=%s, size=%dx%d, category=%s",
+        candidate.process_name,
+        candidate.exe_path,
+        candidate.class_name,
+        candidate.title,
+        candidate.width,
+        candidate.height,
+        candidate.category,
+    )
     return candidate
 
 
