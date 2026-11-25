@@ -19,13 +19,14 @@
 
 ## 2. Локальное окружение и пути на рабочей машине
 
-- **Корневая папка репозитория:** `F:\PR\n.e.k.o_plugin_galgame_plugin\`
+- **Корневая папка репозитория:** `F:\PR\galgame_plugin\`
+- **Границы разработки:** код плагина разрабатывается и изменяется только в `F:\PR\galgame_plugin`. Приложения `F:\PR\N.E.K.O` (Web-версия) и `F:\PR\N.E.K.O Desktop` (Desktop-версия) не изменяются; обе версии используют одну базу данных и этот плагин.
 - **Интерпретатор Python и виртуальное окружение:**
   - venv: `F:\PR\N.E.K.O\.venv\`
   - Python binary: `F:\PR\N.E.K.O\.venv\Scripts\python.exe` (или `C:\Users\Trioniki\AppData\Local\Programs\Python\Python311\python.exe`)
 - **Связка с рантаймом N.E.K.O:**
   - Папка плагина подключена в рантайм через Windows Junction:
-    `%LOCALAPPDATA%\N.E.K.O\.neko-plugin-installations\plugins\galgame_plugin` -> `F:\PR\n.e.k.o_plugin_galgame_plugin`
+    `%LOCALAPPDATA%\N.E.K.O\.neko-plugin-installations\plugins\galgame_plugin` -> `F:\PR\galgame_plugin`
   - Любые правки файлов в репозитории мгновенно видны N.E.K.O после перезапуска плагина в веб-панели.
 - **Целевое железо ПК:**
   - CPU: AMD Ryzen 5 3600 (6 ядер / 12 потоков)
