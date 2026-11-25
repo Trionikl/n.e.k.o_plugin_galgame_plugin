@@ -27,11 +27,11 @@ def _to_bgr_array(image: Any) -> Any:
     """Нормализует входное изображение в BGR-massiv OpenCV.
 
     Capture-бэкенды возвращают уже вырезанную ROI-область диалога (PIL RGB).
-    ``winocr.recognize_cv2_sync`` внутри делает ``BGR -> RGBA``, поэтому сюда
-    обязательно подаётся именно BGR. Конверсия RGB -> BGR делается чистым
-    numpy (обращение оси каналов), чтобы WinOCR не зависел от opencv:
-    портативные сборки без cv2 оставались без Windows OCR и падали в
-    RapidOCR (ValueError: character must not be None).
+    Вызов ``winocr.recognize_cv2_sync`` требует cv2, которого в зависимостях
+    плагина нет, поэтому конверсия в RGBA делается здесь чистым numpy:
+    BGR -> RGBA (дописывается непрозрачный альфа-канал), чтобы WinOCR не
+    зависел от opencv: портативные сборки без cv2 оставались без Windows OCR
+    и падали в RapidOCR (ValueError: character must not be None).
     """
     import numpy as np
 
@@ -50,6 +50,46 @@ def _to_bgr_array(image: Any) -> Any:
         # Считаем вход уже BGR; не трогаем порядок каналов.
         return image
     return np.asarray(image)
+
+
+def _bgr_to_rgba_bytes(bgr: Any) -> tuple[bytes, int, int]:
+    """Конвертирует BGR-массив в RGBA-байты (эквивалент cv2.cvtColor BGR2RGBA).
+
+    Возвращает (rgba_bytes, width, height) для ``winocr.recognize_bytes``.
+    """
+    import numpy as np
+
+    height = int(bgr.shape[0])
+    width = int(bgr.shape[1])
+    alpha = np.full((height, width, 1), 255, dtype=np.uint8)
+    rgba = np.ascontiguousarray(np.concatenate([bgr, alpha], axis=2))
+    return rgba.tobytes(), width, height
+
+
+def _picklify(value: Any) -> Any:
+    """Рекурсивно превращает WinRT-объекты в plain dict/list (как в winocr)."""
+    if hasattr(value, "size") and not isinstance(value, (bytes, bytearray, str)):
+        return [_picklify(item) for item in value]
+    if hasattr(value, "__module__") and not isinstance(value, (str, bytes, bytearray)):
+        return {
+            name: _picklify(getattr(value, name))
+            for name in dir(value)
+            if not name.startswith("_")
+        }
+    return value
+
+
+def _recognize_bytes_sync(winocr_module: Any, rgba: bytes, width: int, height: int, lang: str) -> dict[str, Any]:
+    """Синхронная обёртка над ``winocr.recognize_bytes`` (без cv2).
+
+    WinRT возвращает ``_IAsyncOperation``, который нельзя передать напрямую в
+    ``asyncio.run`` — только через обёртку ``winocr.to_coroutine``.
+    """
+    import asyncio
+
+    operation = winocr_module.recognize_bytes(rgba, width, height, lang)
+    result = asyncio.run(winocr_module.to_coroutine(operation))
+    return _picklify(result)
 
 
 class WinOcrBackend:
@@ -121,7 +161,8 @@ class WinOcrBackend:
         lang = self._resolve_lang()
         start = time.perf_counter()
         try:
-            result = winocr.recognize_cv2_sync(bgr, lang=lang)
+            rgba, width, height = _bgr_to_rgba_bytes(bgr)
+            result = _recognize_bytes_sync(winocr, rgba, width, height, lang)
         except Exception as exc:
             elapsed_ms = (time.perf_counter() - start) * 1000.0
             self._log_timing("[winocr] Failed in {:.1f}ms: {}", elapsed_ms, exc)

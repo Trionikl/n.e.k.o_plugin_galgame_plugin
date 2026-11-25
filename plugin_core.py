@@ -4185,7 +4185,22 @@ class GalgamePlugin(
                 except Exception as exc:
                     warnings.append(f"persist OCR window target failed: {exc}")
         except Exception as exc:
+            # Тихий путь (диагностика): исключение из tick() (backend-план,
+            # резолв таргета и т.п.) раньше глоталось только в warnings,
+            # и в galgame_trace.log не попадало ни [CAPTURE], ни [OCR] —
+            # отсутствие записей выглядело как «плагин молчит».
             warnings.append(f"ocr_reader tick failed: {exc}")
+            try:
+                _trace_log_write(
+                    "CAPTURE",
+                    "Сбой OCR-тика до фазы захвата",
+                    {
+                        "error": f"{type(exc).__name__}: {exc}"[:400],
+                        "status": "tick_failed",
+                    },
+                )
+            except Exception:
+                pass
         finally:
             pending_capture_settled = bool(
                 ocr_reader_tick is not None
