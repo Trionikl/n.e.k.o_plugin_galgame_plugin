@@ -213,6 +213,27 @@ def _coerce_vision_input_size(value: object) -> tuple[int, int]:
     return 224, 224
 
 
+def _resolve_dxcam_processor_backend(configured: object) -> str:
+    """Resolve the DXcam post-processing backend to pass to dxcam.create().
+
+    "auto" (default) picks "cv2" only when opencv is actually importable in
+    the running environment, otherwise "numpy" — dxcam ships compiled Cython
+    color-conversion kernels, so the numpy path needs no extra dependencies.
+    This matters for the browser N.E.K.O install (uv venv without opencv),
+    where dxcam's default cv2 processor made every grab() fail and forced a
+    fallback to MSS.
+    """
+    normalized = str(configured or "auto").strip().lower()
+    if normalized in {"cv2", "numpy"}:
+        return normalized
+    import importlib.util  # noqa: PLC0415
+
+    try:
+        return "cv2" if importlib.util.find_spec("cv2") is not None else "numpy"
+    except (ImportError, ValueError):
+        return "numpy"
+
+
 class OcrReaderManager(
     CaptureMixin,
     TextMixin,
@@ -304,6 +325,12 @@ class OcrReaderManager(
             selection=config.ocr_reader_capture_backend,
             printwindow_background_fallback=bool(
                 getattr(config, "capture_printwindow_background_fallback", False)
+            ),
+            strict_dxcam=bool(
+                getattr(config, "ocr_reader_strict_dxcam", True)
+            ),
+            dxcam_processor_backend=_resolve_dxcam_processor_backend(
+                getattr(config, "ocr_reader_dxcam_processor_backend", "auto")
             ),
         )
         self._ocr_backend = ocr_backend
@@ -720,6 +747,12 @@ class OcrReaderManager(
                     selection=config.ocr_reader_capture_backend,
                     printwindow_background_fallback=bool(
                         getattr(config, "capture_printwindow_background_fallback", False)
+                    ),
+                    strict_dxcam=bool(
+                        getattr(config, "ocr_reader_strict_dxcam", True)
+                    ),
+                    dxcam_processor_backend=_resolve_dxcam_processor_backend(
+                        getattr(config, "ocr_reader_dxcam_processor_backend", "auto")
                     ),
                 )
                 self._capture_backend_kind = str(

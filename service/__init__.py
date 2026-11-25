@@ -533,6 +533,18 @@ def _coerce_ocr_capture_backend(value: object, default: str = "dxcam") -> str:
     return "smart"
 
 
+def _coerce_dxcam_processor_backend(value: object, default: str = "auto") -> str:
+    """Processor backend DXcam: "auto" | "cv2" | "numpy".
+
+    Неизвестные значения молча уходят в дефолт — строка из TOML не должна
+    ронять загрузку конфига.
+    """
+    normalized = str(value or "").strip().lower()
+    if normalized in {"auto", "cv2", "numpy"}:
+        return normalized
+    return str(default or "auto").strip().lower() or "auto"
+
+
 def _coerce_screen_awareness_latency_mode(value: object, default: str = "balanced") -> str:
     normalized = str(value or default).strip().lower()
     if normalized == "aggressive":
@@ -876,6 +888,14 @@ def build_config(raw_config: dict[str, Any]) -> GalgameConfig:
             "dxcam",
         ),
         ocr_reader_capture_backend_explicit="capture_backend" in ocr_reader_obj,
+        ocr_reader_strict_dxcam=_coerce_bool(
+            ocr_reader_obj.get("strict_dxcam"),
+            True,
+        ),
+        ocr_reader_dxcam_processor_backend=_coerce_dxcam_processor_backend(
+            ocr_reader_obj.get("dxcam_processor_backend"),
+            "auto",
+        ),
         ocr_reader_install_manifest_url=str(
             ocr_reader_obj.get("install_manifest_url") or ""
         ).strip(),

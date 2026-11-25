@@ -23,12 +23,20 @@ from ._helpers import (
 _DXCAM_CREATE_TIMEOUT_SECONDS = 5.0
 
 
-def _create_dxcam_camera_with_timeout(dxcam_module: Any, *, timeout_seconds: float):
+def _create_dxcam_camera_with_timeout(
+    dxcam_module: Any,
+    *,
+    timeout_seconds: float,
+    processor_backend: str | None = None,
+):
     result_queue: queue.Queue[tuple[str, Any]] = queue.Queue(maxsize=1)
+    create_kwargs: dict[str, Any] = {"output_color": "RGB"}
+    if processor_backend:
+        create_kwargs["processor_backend"] = processor_backend
 
     def _create() -> None:
         try:
-            result_queue.put(("ok", dxcam_module.create(output_color="RGB")))
+            result_queue.put(("ok", dxcam_module.create(**create_kwargs)))
         except Exception as exc:
             result_queue.put(("error", exc))
 
@@ -55,13 +63,25 @@ class DxcamCaptureBackend:
     _MAX_CONSECUTIVE_FAILURES = 3
     _FAILURE_COOLDOWN_SECONDS = 30.0
 
-    def __init__(self, *, logger=None) -> None:
+    def __init__(self, *, logger=None, processor_backend: str | None = None) -> None:
         self._logger = logger
         self._camera = None
         self._camera_lock = threading.RLock()
         self._last_create_error = ""
         self._consecutive_failures = 0
         self._last_failure_time = 0.0
+        # Метка времени последнего trace-лога сбоя DXcam (троттлинг: не
+        # спамим лог чаще раза в _TRACE_FAIL_COOLDOWN_SECONDS).
+        self._last_trace_fail_at = 0.0
+        # Processor backend DXcam: "cv2" (дефолт библиотеки, требует
+        # opencv-python) или "numpy" (Cython-кернели внутри пакета dxcam,
+        # cv2 не нужен). На средах без opencv (браузерная N.E.K.O) cv2-
+        # процессор ломает каждый grab() — поэтому передаём явный backend.
+        self._processor_backend = (
+            str(processor_backend).strip().lower()
+            if processor_backend
+            else None
+        )
         # Был ли целевой кадр пропущен из-за сворачивания окна. При
         # разворачивании окна флаг форсирует пересоздание инстанса DXcam
         # (dx.release → dx.create при следующем grab): после минимизации
@@ -82,7 +102,14 @@ class DxcamCaptureBackend:
     def _camera_instance(self):
         with self._camera_lock:
             if self._camera is not None:
-                return self._camera
+                # Инстанс мог быть released-нут (reset после минимизации,
+                # DXGI_DEVICE_REMOVED изнутри dxcam). Фабрика dxcam возвращает
+                # существующий released-инстанс без пересоздания — поэтому
+                # детектим состояние здесь и делаем чистый create().
+                is_released = getattr(self._camera, "is_released", None)
+                if is_released is None or not bool(is_released):
+                    return self._camera
+                self._camera = None
             import dxcam
 
             last_exc = None
@@ -91,6 +118,7 @@ class DxcamCaptureBackend:
                     self._camera = _create_dxcam_camera_with_timeout(
                         dxcam,
                         timeout_seconds=_DXCAM_CREATE_TIMEOUT_SECONDS,
+                        processor_backend=self._processor_backend,
                     )
                 except TimeoutError as exc:
                     self._record_create_failure(exc)
@@ -114,17 +142,55 @@ class DxcamCaptureBackend:
         self._last_create_error = str(exc)
         self._consecutive_failures += 1
         self._last_failure_time = time.monotonic()
+        # Точка падения dxcam.create() обязательна к видимости: раньше
+        # трейс фиксировал только фолбэк dxcam -> mss без причины.
+        self._trace_dxcam_failure("dxcam_create_failed", extra={"error": str(exc)})
+
+    def _trace_dxcam_failure(self, reason: str, *, extra: dict[str, Any] | None = None) -> None:
+        """Пишет провал DXcam в сквозной trace-лог (не реже 1 раза в 30 с)."""
+        now = time.monotonic()
+        if now - self._last_trace_fail_at < 30.0:
+            return
+        self._last_trace_fail_at = now
+        payload: dict[str, Any] = {
+            "reason": reason,
+            "consecutive_failures": self._consecutive_failures,
+        }
+        if extra:
+            payload.update(extra)
+        try:
+            from ..trace_log import trace as _trace
+
+            _trace("CAPTURE", f"Сбой DXcam: {reason}", payload)
+        except Exception:
+            pass
 
     def _reset_camera(self) -> None:
+        """Чистый сброс инстанса DXcam: stop() → release() → None.
+
+        ``release()`` (dxcam >= 0.3) завершает DXGI-дескрипторы и ставит
+        флаг ``is_released``; фабрика dxcam (DXFactory) сама выбрасывает
+        released-инстанс из singleton-реестра при следующем ``create()``.
+        Это даёт гарантированный чистый рестарт после сворачивания окна
+        или DXGI_ERROR_DEVICE_REMOVED, а не возврат мёртвой сессии.
+        """
         with self._camera_lock:
             camera = self._camera
             self._camera = None
+            if camera is None:
+                return
             stop = getattr(camera, "stop", None)
             if callable(stop):
                 try:
                     stop()
                 except Exception:
                     _LOGGER.warning("ocr_reader camera stop() failed", exc_info=True)
+            release = getattr(camera, "release", None)
+            if callable(release):
+                try:
+                    release()
+                except Exception:
+                    _LOGGER.warning("ocr_reader camera release() failed", exc_info=True)
 
     def capture_frame(self, target: DetectedGameWindow, profile: OcrCaptureProfile) -> Any:
         """Capture a game window frame with focus-aware pause.
@@ -191,8 +257,14 @@ class DxcamCaptureBackend:
                 if attempt < _DXCAM_GRAB_RETRY_ATTEMPTS:
                     time.sleep(_DXCAM_GRAB_RETRY_DELAY_SECONDS)
             if frame is None:
+                self._trace_dxcam_failure(
+                    "dxcam_grab_returned_none_after_%d_attempts"
+                    % (_DXCAM_GRAB_RETRY_ATTEMPTS + 1),
+                    extra={"last_create_error": self._last_create_error},
+                )
                 raise RuntimeError(
                     f"dxcam_grab_returned_none_after_{_DXCAM_GRAB_RETRY_ATTEMPTS + 1}_attempts"
+                    f"{f' (last_create_error={self._last_create_error})' if self._last_create_error else ''}"
                 )
         from PIL import Image
 

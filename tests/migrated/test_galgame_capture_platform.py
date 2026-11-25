@@ -633,20 +633,35 @@ def test_build_backends_filters_win32_only_on_non_windows(is_linux_host: bool) -
 
 
 def test_build_backends_keeps_win32_only_on_windows() -> None:
-    """On Windows, the default three-backend win32 chain remains reachable."""
+    """On Windows the dxcam-first chain is built; strict mode (runtime
+    default via config, explicit here) leaves a single dxcam entry for
+    auto/dxcam selections while the classic GDI chain stays reachable
+    with strict_dxcam=False (constructor default)."""
     from market_plugins.galgame_plugin.ocr_reader import Win32CaptureBackend
 
-    backend = Win32CaptureBackend(selection="auto")
+    # Строгий DXcam: в рантайме включается конфигом (strict_dxcam=true),
+    # в конструкторе backend дефолт False — включаем явно.
+    backend = Win32CaptureBackend(selection="auto", strict_dxcam=True)
     with patch(
         "market_plugins.galgame_plugin.capture_platform.is_windows",
         return_value=True,
     ):
         chain = backend._build_backends()
-    kinds = {str(getattr(b, "kind", "")) for b in chain}
-    # default chain includes dxcam, mss, pyautogui
-    assert "dxcam" in kinds
-    assert "mss" in kinds
-    assert "pyautogui" in kinds
+    kinds = [str(getattr(b, "kind", "")) for b in chain]
+    # Strict DXcam: no mss/pyautogui in the auto chain.
+    assert kinds == ["dxcam"]
+
+    loose = Win32CaptureBackend(selection="auto", strict_dxcam=False)
+    with patch(
+        "market_plugins.galgame_plugin.capture_platform.is_windows",
+        return_value=True,
+    ):
+        loose_chain = loose._build_backends()
+    loose_kinds = {str(getattr(b, "kind", "")) for b in loose_chain}
+    # Loose mode keeps the default three-backend win32 chain reachable.
+    assert "dxcam" in loose_kinds
+    assert "mss" in loose_kinds
+    assert "pyautogui" in loose_kinds
 
 
 @pytest.mark.parametrize("selection", ["auto", "smart"])

@@ -197,7 +197,7 @@ def test_log_warning_falls_back_when_argument_formatting_fails() -> None:
 def test_dxcam_create_timeout_does_not_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = 0
 
-    def _create_with_timeout(_dxcam_module, *, timeout_seconds: float):
+    def _create_with_timeout(_dxcam_module, *, timeout_seconds: float, processor_backend=None):
         nonlocal calls
         del timeout_seconds
         calls += 1
@@ -228,7 +228,7 @@ def test_dxcam_create_none_after_retries_records_failure(
 ) -> None:
     calls = 0
 
-    def _create_with_timeout(_dxcam_module, *, timeout_seconds: float):
+    def _create_with_timeout(_dxcam_module, *, timeout_seconds: float, processor_backend=None):
         nonlocal calls
         del timeout_seconds
         calls += 1
@@ -257,7 +257,7 @@ def test_dxcam_create_timeout_rate_limits_after_failure_threshold(
 ) -> None:
     calls = 0
 
-    def _create_with_timeout(_dxcam_module, *, timeout_seconds: float):
+    def _create_with_timeout(_dxcam_module, *, timeout_seconds: float, processor_backend=None):
         nonlocal calls
         del timeout_seconds
         calls += 1

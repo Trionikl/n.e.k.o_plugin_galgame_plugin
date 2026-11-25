@@ -105,6 +105,16 @@ renpy = []
 enabled = true
 backend_selection = "rapidocr"
 capture_backend = "dxcam"
+# Строгий режим DXcam: цепочка захвата содержит ТОЛЬКО dxcam — никакого
+# фолбэка на mss/pyautogui. Сбой или потеря фокуса = тихая пауза, а при
+# возврате окна захват возобновляется на том же DXCam (с чистым рестартом
+# камеры после минимизации). Выставить false, чтобы вернуть старый
+# автоматический откат на GDI-бэкенды.
+strict_dxcam = true
+# Процессор кадров DXcam: "auto" (cv2, если opencv установлен в среде,
+# иначе numpy-кернели из самого dxcam), "cv2" (требует opencv-python),
+# "numpy" (не требует opencv).
+dxcam_processor_backend = "auto"
 # Фоновый рерут пиксельных бэкендов (dxcam/mss/pyautogui) в PrintWindow,
 # когда окно игры ушло из фокуса. false: потеря фокуса = тихая пауза
 # захвата (PrintWindow на DirectX-играх часто даёт чёрные кадры).

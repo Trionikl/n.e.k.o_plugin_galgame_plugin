@@ -158,6 +158,18 @@ class GalgameOcrReaderConfig:
     ocr_reader_backend_selection_explicit: bool = False
     ocr_reader_capture_backend: str = "dxcam"
     ocr_reader_capture_backend_explicit: bool = False
+    # Строгий режим DXcam: при ocr_reader_capture_backend="dxcam" цепочка
+    # захвата содержит ТОЛЬКО dxcam — никакого фолбэка на mss/pyautogui.
+    # Сбой или потеря фокуса = тихая пауза/ошибка захвата, возобновление —
+    # на том же dxcam (с чистым рестартом камеры после минимизации).
+    # True по умолчанию: эксплуатационное требование «захват строго через
+    # DXCam, никакого MSS».
+    ocr_reader_strict_dxcam: bool = True
+    # Processor backend DXcam: "auto" (cv2, если opencv доступен в среде,
+    # иначе numpy), "cv2" (дефолт библиотеки; требует opencv-python) или
+    # "numpy" (Cython-кернели внутри пакета dxcam, cv2 не нужен — работает
+    # в средах без opencv, например браузерная N.E.K.O на uv-venv).
+    ocr_reader_dxcam_processor_backend: str = "auto"
     ocr_reader_install_manifest_url: str = ""
     ocr_reader_install_target_dir: str = ""
     ocr_reader_install_timeout_seconds: float = 300.0
@@ -384,6 +396,11 @@ class GalgameConfig:
         "ocr_reader_backend_selection_explicit": ("ocr_reader", "ocr_reader_backend_selection_explicit"),
         "ocr_reader_capture_backend": ("ocr_reader", "ocr_reader_capture_backend"),
         "ocr_reader_capture_backend_explicit": ("ocr_reader", "ocr_reader_capture_backend_explicit"),
+        "ocr_reader_strict_dxcam": ("ocr_reader", "ocr_reader_strict_dxcam"),
+        "ocr_reader_dxcam_processor_backend": (
+            "ocr_reader",
+            "ocr_reader_dxcam_processor_backend",
+        ),
         "capture_printwindow_background_fallback": (
             "bridge",
             "capture_printwindow_background_fallback",

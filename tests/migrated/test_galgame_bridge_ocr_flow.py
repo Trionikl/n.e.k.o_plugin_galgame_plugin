@@ -2553,16 +2553,32 @@ def test_win32_capture_backend_selection_orders_dxcam_first_for_auto(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _force_windows_capture_platform(monkeypatch)
-    # Default chain: dxcam → mss → pyautogui (PrintWindow dropped from default
-    # fallback because it's a "render to DC" mechanism that often produces
-    # stale frames on DirectX/Unity games and is slower than BitBlt-based
-    # backends; still reachable as explicit selection + Smart background).
-    backend = galgame_ocr_reader.Win32CaptureBackend(selection="auto")
-    assert [item.kind for item in backend._backends] == ["dxcam", "mss", "pyautogui"]
+    # Строгий режим DXcam (в рантайме — дефолт из config: strict_dxcam=true;
+    # в конструкторе backend дефолт False — здесь включаем явно):
+    # dxcam/auto — цепочка из одного dxcam, никакого фолбэка на
+    # mss/pyautogui. Строка `dxcam_failed_fallback` в trace-логе больше не
+    # может появиться.
+    backend = galgame_ocr_reader.Win32CaptureBackend(
+        selection="auto", strict_dxcam=True
+    )
+    assert [item.kind for item in backend._backends] == ["dxcam"]
 
-    dxcam_backend = galgame_ocr_reader.Win32CaptureBackend(selection="dxcam")
-    assert [item.kind for item in dxcam_backend._backends] == ["dxcam", "mss", "pyautogui"]
+    dxcam_backend = galgame_ocr_reader.Win32CaptureBackend(
+        selection="dxcam", strict_dxcam=True
+    )
+    assert [item.kind for item in dxcam_backend._backends] == ["dxcam"]
 
+    smart_backend = galgame_ocr_reader.Win32CaptureBackend(
+        selection="smart", strict_dxcam=True
+    )
+    assert [item.kind for item in smart_backend._backends] == [
+        "dxcam",
+        "printwindow",
+    ]
+
+    # Явный выбор mss/pyautogui — осознанное решение пользователя: строгий
+    # режим его не затрагивает, dxcam остаётся резервом (проверяем в loose,
+    # т.к. явные GDI-отборы не зависят от strict).
     mss_backend = galgame_ocr_reader.Win32CaptureBackend(selection="mss")
     assert [item.kind for item in mss_backend._backends] == ["mss", "dxcam", "pyautogui"]
 
@@ -2580,13 +2596,34 @@ def test_win32_capture_backend_selection_orders_dxcam_first_for_auto(
         "printwindow", "dxcam", "mss", "pyautogui"
     ]
 
+    # Строгий режим можно отключить: возвращаются классические цепочки
+    # с фолбэком на GDI-бэкенды.
+    loose_auto = galgame_ocr_reader.Win32CaptureBackend(
+        selection="auto", strict_dxcam=False
+    )
+    assert [item.kind for item in loose_auto._backends] == ["dxcam", "mss", "pyautogui"]
+    loose_dxcam = galgame_ocr_reader.Win32CaptureBackend(
+        selection="dxcam", strict_dxcam=False
+    )
+    assert [item.kind for item in loose_dxcam._backends] == ["dxcam", "mss", "pyautogui"]
+    loose_smart = galgame_ocr_reader.Win32CaptureBackend(
+        selection="smart", strict_dxcam=False
+    )
+    assert [item.kind for item in loose_smart._backends] == [
+        "dxcam", "mss", "pyautogui", "printwindow"
+    ]
+
 
 @pytest.mark.plugin_unit
 def test_win32_capture_backend_smart_uses_target_aware_order(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _force_windows_capture_platform(monkeypatch)
-    backend = galgame_ocr_reader.Win32CaptureBackend(selection="smart")
+    # Строгий DXcam (в рантайме — дефолт из config): foreground — только
+    # dxcam, фон — только PrintWindow.
+    backend = galgame_ocr_reader.Win32CaptureBackend(
+        selection="smart", strict_dxcam=True
+    )
     foreground = DetectedGameWindow(
         hwnd=1,
         title="Demo",
@@ -2602,10 +2639,10 @@ def test_win32_capture_backend_smart_uses_target_aware_order(
         is_foreground=False,
     )
 
+    # Строгий DXcam (дефолт): foreground — только dxcam (mss/pyautogui в
+    # цепочке нет), фон — только PrintWindow.
     assert [item.kind for item in backend._ordered_backends_for_target(foreground)] == [
         "dxcam",
-        "mss",
-        "pyautogui",
     ]
     # Background target: only PrintWindow can plausibly capture occluded windows.
     assert [item.kind for item in backend._ordered_backends_for_target(background)] == [

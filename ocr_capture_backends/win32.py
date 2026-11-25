@@ -138,11 +138,27 @@ class Win32CaptureBackend:
         selection: str = _CAPTURE_BACKEND_AUTO,
         occlusion_checker: Callable[[DetectedGameWindow, OcrCaptureProfile], bool] | None = None,
         printwindow_background_fallback: bool = False,
+        strict_dxcam: bool = False,
+        dxcam_processor_backend: str | None = None,
     ) -> None:
         self._logger = logger
         # Разрешён ли молчаливый рерут пиксельных бэкендов в PrintWindow,
         # когда окно игры ушло из фокуса (см. GalgameBridgeConfig).
         self._printwindow_background_fallback = bool(printwindow_background_fallback)
+        # Строгий режим DXcam: при selection="dxcam" цепочка захвата
+        # содержит ТОЛЬКО dxcam — никакого фолбэка на mss/pyautogui.
+        # Сбой или потеря фокуса = честная ошибка/пауза, а не тихое
+        # переключение на GDI-бэкенды (дублирующая телеметрия
+        # `dxcam_failed_fallback` в trace-логе).
+        self._strict_dxcam = bool(strict_dxcam)
+        # Processor backend DXcam ("cv2" по умолчанию требует opencv-python;
+        # "numpy" использует скомпилированные Cython-кернели пакета dxcam
+        # и не требует cv2). None = дефолт библиотеки.
+        self._dxcam_processor_backend = (
+            str(dxcam_processor_backend).strip().lower()
+            if dxcam_processor_backend
+            else None
+        )
         self.selection = str(selection or _CAPTURE_BACKEND_AUTO).strip().lower()
         # Legacy "imagegrab" selection migrates to MSS (same GDI capability, faster + cross-platform).
         if self.selection == _CAPTURE_BACKEND_IMAGEGRAB:
@@ -159,7 +175,10 @@ class Win32CaptureBackend:
         self._mss_backend = MssCaptureBackend(logger=self._logger)
         self._pyautogui_backend = PyAutoGuiCaptureBackend(logger=self._logger)
         self._printwindow_backend = PrintWindowCaptureBackend(logger=self._logger)
-        self._dxcam_backend = DxcamCaptureBackend(logger=self._logger)
+        self._dxcam_backend = DxcamCaptureBackend(
+            logger=self._logger,
+            processor_backend=self._dxcam_processor_backend,
+        )
         # Linux-only: HTTP bridge to Electron desktopCapturer for Wayland
         # (and as XWayland/X11 fallback). Lazy import to avoid pulling
         # httpx on platforms that don't need it.
@@ -267,7 +286,15 @@ class Win32CaptureBackend:
                 cross_platform.append(self._electron_backend)
             return cross_platform
 
+        strict = self._strict_dxcam and is_windows()
         if self.selection == _CAPTURE_BACKEND_DXCAM:
+            if strict:
+                # Строгий режим: никакого фолбэка. Любая ошибка dxcam
+                # (сбой DXGI, таймаут, потеря фокуса, минимизация) поднимается
+                # как ошибка захвата — менеджер переводит поток в PAUSED,
+                # а при возврате фокуса дxcam продолжит работу на том же
+                # бэкенде (с чистым рестартом камеры при необходимости).
+                return [self._dxcam_backend]
             return _filter([self._dxcam_backend, self._mss_backend, self._pyautogui_backend])
         if self.selection == _CAPTURE_BACKEND_MSS:
             return _filter([self._mss_backend, self._dxcam_backend, self._pyautogui_backend])
@@ -283,6 +310,13 @@ class Win32CaptureBackend:
                 ]
             )
         if self.selection == _CAPTURE_BACKEND_SMART:
+            if strict:
+                # Smart + строгий DXcam: foreground — только dxcam (штанная
+                # логика _ordered_backends_for_target отфильтрует до него),
+                # фон — только PrintWindow (штатный smart-рерут при потере
+                # фокуса). MSS/PyAutoGUI в цепочку не попадают: требование —
+                # никакого MSS при установленном dxcam.
+                return [self._dxcam_backend, self._printwindow_backend]
             return _filter(
                 [
                     self._dxcam_backend,
@@ -291,6 +325,9 @@ class Win32CaptureBackend:
                     self._printwindow_backend,
                 ]
             )
+        if strict:
+            # auto = dxcam-first; в строгом режиме dxcam — единственный.
+            return [self._dxcam_backend]
         return _filter([self._dxcam_backend, self._mss_backend, self._pyautogui_backend])
 
     def _ordered_backends_for_target(
