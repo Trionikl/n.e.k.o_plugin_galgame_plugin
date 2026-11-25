@@ -12,6 +12,7 @@ LLM-гейтвей блокирует все сетевые вызовы в dire
 from __future__ import annotations
 
 from ._common import (
+    Any,
     Err,
     Ok,
     SdkError,
@@ -69,7 +70,15 @@ class _GalgameSetPlaybackModeMixin:
         results.append(
             await self.galgame_set_ocr_capture_enabled(capture_enabled=capture)
         )
-        errors = [r for r in results if not isinstance(r, Ok)]
+        # Ok/Err здесь — функции-фабрики SDK, а не классы: различаем по
+        # атрибуту value (Ok-обёртка) / error (Err-обёртка).
+        def _is_error(result: Any) -> bool:
+            value = getattr(result, "value", None)
+            if value is not None:
+                return False
+            return getattr(result, "error", None) is not None
+
+        errors = [r for r in results if _is_error(r)]
         try:
             _trace_log_write(
                 "UI",
