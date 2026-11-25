@@ -1,5 +1,6 @@
 from ._helpers import (
     _bounding_screen_rect,
+    _clamp_region_to_virtual_screen,
     _crop_image_to_screen_rect,
     _crop_window_image,
     _intersect_screen_rect,
@@ -59,4 +60,5 @@ __all__ = [
     "_target_window_uses_overlapped_chrome",
     "_target_work_area_capture_rect",
     "_valid_screen_rect",
+    "_clamp_region_to_virtual_screen",
 ]

@@ -32,6 +32,9 @@ class PrintWindowCaptureBackend:
             import win32ui
             return bool(win32gui and win32ui and win32con)
         except ImportError:
+            # PrintWindow-захват требует win32ui (DC/Bitmap) и win32con:
+            # эти модули отсутствуют в усечённом pywin32 портативных
+            # сборок, ctypes-фолбэк здесь неприменим (нужен GDI-DC).
             return False
 
     def describe_target(self, target: DetectedGameWindow) -> str:

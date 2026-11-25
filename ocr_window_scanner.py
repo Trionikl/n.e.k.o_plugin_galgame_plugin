@@ -27,54 +27,112 @@ from .ocr_runtime_types import (
 
 
 def _default_window_scanner() -> list[DetectedGameWindow]:
-    try:
-        import win32gui
-        import win32process
-    except ImportError:
-        return []
+    from .win32_compat import (
+        enum_windows as _enum_windows,
+        get_window_rect as _get_window_rect,
+        get_window_text as _get_window_text,
+        get_window_thread_process_id as _get_window_thread_process_id,
+        import_win32gui as _import_win32gui,
+        import_win32process as _import_win32process,
+        is_iconic as _is_iconic,
+        is_window_visible as _is_window_visible,
+    )
+
+    win32gui = _import_win32gui()
+    win32process = _import_win32process()
+    # Портативные сборки (N.E.K.O Desktop) поставляются с усечённым pywin32:
+    # win32gui/win32process отсутствуют. ctypes-фолбэк из win32_compat даёт
+    # ту же функциональность, поэтому сканер работает и без pywin32.
+    use_pywin32 = win32gui is not None and win32process is not None
 
     window_records: list[dict[str, Any]] = []
     foreground_hwnd = _foreground_window_handle()
 
-    def callback(hwnd, _):
-        if not win32gui.IsWindowVisible(hwnd):
-            return
-        is_minimized = bool(win32gui.IsIconic(hwnd))
-        rect = _run_with_thread_dpi_awareness(
-            lambda: tuple(int(value) for value in win32gui.GetWindowRect(hwnd))
-        )
-        width = rect[2] - rect[0]
-        height = rect[3] - rect[1]
-        title = win32gui.GetWindowText(hwnd)
-        if not title or len(title) < 2:
-            return
-        class_name = win32gui.GetClassName(hwnd)
-        _, pid = win32process.GetWindowThreadProcessId(hwnd)
-        area = width * height
-        window_records.append(
-            {
-                "hwnd": hwnd,
-                "title": title,
-                "pid": int(pid),
-                "class_name": class_name,
-                "width": max(0, width),
-                "height": max(0, height),
-                "area": max(0, area),
-                "is_minimized": is_minimized,
-            }
-        )
-        _LOGGER.debug(
-            "[gs] EnumWindows found raw window: title=%s, class=%s, pid=%s, size=%dx%d, area=%d, is_minimized=%s",
-            title,
-            class_name,
-            pid,
-            width,
-            height,
-            area,
-            is_minimized,
-        )
+    if use_pywin32:
+        def callback(hwnd, _):
+            if not win32gui.IsWindowVisible(hwnd):
+                return
+            is_minimized = bool(win32gui.IsIconic(hwnd))
+            rect = _run_with_thread_dpi_awareness(
+                lambda: tuple(int(value) for value in win32gui.GetWindowRect(hwnd))
+            )
+            width = rect[2] - rect[0]
+            height = rect[3] - rect[1]
+            title = win32gui.GetWindowText(hwnd)
+            if not title or len(title) < 2:
+                return
+            class_name = win32gui.GetClassName(hwnd)
+            _, pid = win32process.GetWindowThreadProcessId(hwnd)
+            area = width * height
+            window_records.append(
+                {
+                    "hwnd": hwnd,
+                    "title": title,
+                    "pid": int(pid),
+                    "class_name": class_name,
+                    "width": max(0, width),
+                    "height": max(0, height),
+                    "area": max(0, area),
+                    "is_minimized": is_minimized,
+                }
+            )
+            _LOGGER.debug(
+                "[gs] EnumWindows found raw window: title=%s, class=%s, pid=%s, size=%dx%d, area=%d, is_minimized=%s",
+                title,
+                class_name,
+                pid,
+                width,
+                height,
+                area,
+                is_minimized,
+            )
 
-    win32gui.EnumWindows(callback, None)
+        win32gui.EnumWindows(callback, None)
+    else:
+        # ctypes-фолбэк: GetClassName недоступен без pywin32, ставим "".
+        def callback(hwnd: int, _lparam):
+            if not _is_window_visible(hwnd):
+                return True
+            is_minimized = _is_iconic(hwnd)
+
+            def _read_rect() -> tuple[int, int, int, int]:
+                return _get_window_rect(hwnd)
+
+            try:
+                rect = _run_with_thread_dpi_awareness(_read_rect)
+            except Exception:
+                return True
+            width = rect[2] - rect[0]
+            height = rect[3] - rect[1]
+            title = _get_window_text(hwnd)
+            if not title or len(title) < 2:
+                return True
+            _thread_id, pid = _get_window_thread_process_id(hwnd)
+            area = width * height
+            window_records.append(
+                {
+                    "hwnd": hwnd,
+                    "title": title,
+                    "pid": int(pid),
+                    "class_name": "",
+                    "width": max(0, width),
+                    "height": max(0, height),
+                    "area": max(0, area),
+                    "is_minimized": is_minimized,
+                }
+            )
+            _LOGGER.debug(
+                "[gs] EnumWindows(ctypes) found raw window: title=%s, pid=%s, size=%dx%d, area=%d, is_minimized=%s",
+                title,
+                pid,
+                width,
+                height,
+                area,
+                is_minimized,
+            )
+            return True
+
+        _enum_windows(callback)
 
     process_metadata: dict[int, tuple[str, str]] = {}
     if psutil is not None:

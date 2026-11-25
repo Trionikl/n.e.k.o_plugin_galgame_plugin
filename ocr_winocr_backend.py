@@ -28,7 +28,10 @@ def _to_bgr_array(image: Any) -> Any:
 
     Capture-бэкенды возвращают уже вырезанную ROI-область диалога (PIL RGB).
     ``winocr.recognize_cv2_sync`` внутри делает ``BGR -> RGBA``, поэтому сюда
-    обязательно подаётся именно BGR.
+    обязательно подаётся именно BGR. Конверсия RGB -> BGR делается чистым
+    numpy (обращение оси каналов), чтобы WinOCR не зависел от opencv:
+    портативные сборки без cv2 оставались без Windows OCR и падали в
+    RapidOCR (ValueError: character must not be None).
     """
     import numpy as np
 
@@ -36,11 +39,15 @@ def _to_bgr_array(image: Any) -> Any:
 
     if isinstance(image, Image.Image):
         rgb = np.asarray(image.convert("RGB"))
-        import cv2
-
-        return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+        # RGB -> BGR: обращение последней оси (чистый numpy; view без копии
+        # до передачи дальше; np.ascontiguousarray гарантирует совместимый
+        # layout для WinRT-интеропа).
+        return np.ascontiguousarray(rgb[:, :, ::-1])
     if isinstance(image, np.ndarray):
-        # cv2-захват уже отдаёт BGR; не трогаем порядок каналов.
+        if image.ndim == 3 and image.shape[2] >= 3:
+            # Считаем вход RGB (capture-путь плагина) и переводим в BGR.
+            return np.ascontiguousarray(image[:, :, :3][:, :, ::-1])
+        # Считаем вход уже BGR; не трогаем порядок каналов.
         return image
     return np.asarray(image)
 
@@ -77,7 +84,6 @@ class WinOcrBackend:
             return False
         try:
             import winocr  # noqa: F401
-            import cv2  # noqa: F401
             import numpy  # noqa: F401
         except Exception:
             return False

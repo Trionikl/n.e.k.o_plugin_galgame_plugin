@@ -14,6 +14,7 @@ from ..ocr_runtime_types import (
     OcrCaptureProfile,
 )
 from ._helpers import (
+    _clamp_region_to_virtual_screen,
     _crop_window_image,
     _require_foreground_screen_capture_target,
     _require_visible_capture_target,
@@ -205,9 +206,9 @@ class DxcamCaptureBackend:
         normally without a session reset or camera recreation.
         """
         try:
-            import win32gui
+            from .win32_compat import is_iconic as _is_iconic_compat
 
-            minimized = bool(win32gui.IsIconic(int(getattr(target, "hwnd", 0) or 0)))
+            minimized = bool(_is_iconic_compat(int(getattr(target, "hwnd", 0) or 0)))
         except Exception:
             minimized = False
         if minimized:
@@ -225,6 +226,23 @@ class DxcamCaptureBackend:
                 self._last_failure_time = 0.0
         _require_visible_capture_target(target, backend_kind=self.kind)
         rect = _target_screen_capture_rect(target)
+        # DXcam валидирует region по границам рабочего стола: свёрнутое
+        # окно (GetWindowRect → -32000) или окно за пределами монитора
+        # дают "Invalid Region: Region should be in <W>x<H>". Обрезаем
+        # регион до пересечения с виртуальным экраном; пустое
+        # пересечение = штатная ошибка паузы (не падение DXGI).
+        clamped = _clamp_region_to_virtual_screen(rect)
+        if clamped is None or clamped != rect:
+            _LOGGER.debug(
+                "dxcam capture region clamped to virtual screen: %s -> %s",
+                rect,
+                clamped,
+            )
+        if clamped is None:
+            raise RuntimeError(
+                f"{self.kind}: target_window_offscreen_for_capture"
+            )
+        rect = clamped
         frame = None
         with self._camera_lock:
             now = time.monotonic()

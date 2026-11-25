@@ -51,6 +51,7 @@ __all__ = [
     "_target_window_uses_overlapped_chrome",
     "_target_work_area_capture_rect",
     "_valid_screen_rect",
+    "_clamp_region_to_virtual_screen",
 ]
 def _target_window_rect(target: DetectedGameWindow) -> tuple[int, int, int, int]:
     from ..capture_platform import is_linux, is_macos, is_windows  # noqa: PLC0415
@@ -65,14 +66,27 @@ def _target_window_rect(target: DetectedGameWindow) -> tuple[int, int, int, int]
 
 
 def _target_window_rect_win32(target: DetectedGameWindow) -> tuple[int, int, int, int]:
-    """Windows: win32gui.GetWindowRect (original implementation, unchanged)."""
-    import win32gui
+    """Windows: win32gui.GetWindowRect или ctypes-фолбэк (усечённый pywin32)."""
+    try:
+        import win32gui
+    except ImportError:
+        from .win32_compat import get_window_rect as _ctypes_get_window_rect
 
-    def _read_rect() -> tuple[int, int, int, int]:
+        def _read_rect() -> tuple[int, int, int, int]:
+            return _ctypes_get_window_rect(int(target.hwnd))
+
+        rect = _run_with_thread_dpi_awareness(_read_rect)
+        width = int(rect[2] - rect[0])
+        height = int(rect[3] - rect[1])
+        if width <= 0 or height <= 0:
+            raise RuntimeError(f"Invalid window dimensions: {width}x{height}")
+        return rect
+
+    def _read_rect_pywin() -> tuple[int, int, int, int]:
         left, top, right, bottom = win32gui.GetWindowRect(target.hwnd)
         return (int(left), int(top), int(right), int(bottom))
 
-    rect = _run_with_thread_dpi_awareness(_read_rect)
+    rect = _run_with_thread_dpi_awareness(_read_rect_pywin)
     width = int(rect[2] - rect[0])
     height = int(rect[3] - rect[1])
     if width <= 0 or height <= 0:
@@ -312,11 +326,23 @@ def _target_work_area_capture_rect(
 
 def _target_window_uses_overlapped_chrome(target: DetectedGameWindow) -> bool:
     try:
-        import win32con
-        import win32gui
+        from ..win32_compat import (
+            GWL_STYLE,
+            WS_CAPTION,
+            WS_THICKFRAME,
+            get_window_long_style,
+        )
 
-        style = int(win32gui.GetWindowLong(int(target.hwnd), win32con.GWL_STYLE))
-        return bool(style & (win32con.WS_CAPTION | win32con.WS_THICKFRAME))
+        try:
+            import win32con
+            import win32gui
+
+            style = int(win32gui.GetWindowLong(int(target.hwnd), win32con.GWL_STYLE))
+            return bool(style & (win32con.WS_CAPTION | win32con.WS_THICKFRAME))
+        except ImportError:
+            style = get_window_long_style(int(target.hwnd))
+            return bool(style & (WS_CAPTION | WS_THICKFRAME))
+        # GWL_STYLE/WS_* из win32_compat используются только в фолбэке выше.
     except Exception:
         return False
 
@@ -345,13 +371,28 @@ def _target_window_capture_state(target: DetectedGameWindow | None) -> tuple[boo
     if not int(getattr(target, "hwnd", 0) or 0):
         return False, bool(getattr(target, "is_minimized", False)), False, "target_missing"
     try:
-        import win32gui
+        try:
+            import win32gui
+        except ImportError:
+            from ..win32_compat import (
+                get_window_thread_process_id as _ctypes_gwtpid,
+                is_iconic as _ctypes_is_iconic,
+                is_window as _ctypes_is_window,
+                is_window_visible as _ctypes_is_window_visible,
+            )
 
-        hwnd = int(target.hwnd or 0)
-        if not win32gui.IsWindow(hwnd):
-            return False, False, False, "target_missing"
-        is_visible = bool(win32gui.IsWindowVisible(hwnd))
-        is_minimized = bool(win32gui.IsIconic(hwnd))
+            hwnd = int(target.hwnd or 0)
+            if not _ctypes_is_window(hwnd):
+                return False, False, False, "target_missing"
+            is_visible = bool(_ctypes_is_window_visible(hwnd))
+            is_minimized = bool(_ctypes_is_iconic(hwnd))
+            del _ctypes_gwtpid
+        else:
+            hwnd = int(target.hwnd or 0)
+            if not win32gui.IsWindow(hwnd):
+                return False, False, False, "target_missing"
+            is_visible = bool(win32gui.IsWindowVisible(hwnd))
+            is_minimized = bool(win32gui.IsIconic(hwnd))
     except Exception:
         _LOGGER.debug("IsWindowVisible/IsIconic failed", exc_info=True)
         is_minimized = bool(getattr(target, "is_minimized", False))
@@ -408,8 +449,25 @@ def _target_client_rect(target: DetectedGameWindow) -> tuple[int, int, int, int]
 
 
 def _target_client_rect_win32(target: DetectedGameWindow) -> tuple[int, int, int, int]:
-    """Windows: win32gui.GetClientRect + ClientToScreen (original, unchanged)."""
-    import win32gui
+    """Windows: win32gui.GetClientRect + ClientToScreen или ctypes-фолбэк."""
+    try:
+        import win32gui
+    except ImportError:
+        from .win32_compat import client_to_screen as _ctypes_client_to_screen
+        from .win32_compat import get_client_rect as _ctypes_get_client_rect
+
+        def _read_rect_ctypes() -> tuple[int, int, int, int]:
+            left, top, right, bottom = _ctypes_get_client_rect(int(target.hwnd))
+            screen_left, screen_top = _ctypes_client_to_screen(int(target.hwnd), left, top)
+            screen_right, screen_bottom = _ctypes_client_to_screen(int(target.hwnd), right, bottom)
+            return (int(screen_left), int(screen_top), int(screen_right), int(screen_bottom))
+
+        rect = _run_with_thread_dpi_awareness(_read_rect_ctypes)
+        width = int(rect[2] - rect[0])
+        height = int(rect[3] - rect[1])
+        if width <= 0 or height <= 0:
+            raise RuntimeError(f"Invalid client dimensions: {width}x{height}")
+        return rect
 
     def _read_rect() -> tuple[int, int, int, int]:
         left, top, right, bottom = win32gui.GetClientRect(target.hwnd)
@@ -446,14 +504,28 @@ def _require_visible_capture_target_win32(
     if not target.hwnd:
         raise RuntimeError(f"{backend_kind}: target_window_not_resolved_for_capture")
     try:
-        import win32gui
+        try:
+            import win32gui
+        except ImportError:
+            from ..win32_compat import (
+                is_iconic as _ctypes_is_iconic,
+                is_window as _ctypes_is_window,
+                is_window_visible as _ctypes_is_window_visible,
+            )
 
-        if not win32gui.IsWindow(target.hwnd):
-            raise RuntimeError(f"{backend_kind}: target_window_invalid_for_capture")
-        if not win32gui.IsWindowVisible(target.hwnd):
-            raise RuntimeError(f"{backend_kind}: target_window_not_visible_for_capture")
-        if win32gui.IsIconic(target.hwnd):
-            raise RuntimeError(f"{backend_kind}: target_window_minimized_for_capture")
+            if not _ctypes_is_window(target.hwnd):
+                raise RuntimeError(f"{backend_kind}: target_window_invalid_for_capture")
+            if not _ctypes_is_window_visible(target.hwnd):
+                raise RuntimeError(f"{backend_kind}: target_window_not_visible_for_capture")
+            if _ctypes_is_iconic(target.hwnd):
+                raise RuntimeError(f"{backend_kind}: target_window_minimized_for_capture")
+        else:
+            if not win32gui.IsWindow(target.hwnd):
+                raise RuntimeError(f"{backend_kind}: target_window_invalid_for_capture")
+            if not win32gui.IsWindowVisible(target.hwnd):
+                raise RuntimeError(f"{backend_kind}: target_window_not_visible_for_capture")
+            if win32gui.IsIconic(target.hwnd):
+                raise RuntimeError(f"{backend_kind}: target_window_minimized_for_capture")
     except RuntimeError:
         raise
     except Exception as exc:
@@ -492,8 +564,27 @@ def _require_foreground_screen_capture_target_win32(
 ) -> None:
     """Require the target HWND (or its root) to be the live foreground HWND."""
     try:
-        import win32con
-        import win32gui
+        try:
+            import win32con
+            import win32gui
+        except ImportError:
+            from ..win32_compat import (
+                GA_ROOT,
+                get_ancestor,
+                get_foreground_window,
+            )
+
+            target_hwnd = int(getattr(target, "hwnd", 0) or 0)
+            foreground_hwnd = get_foreground_window()
+            if not target_hwnd or not foreground_hwnd:
+                raise RuntimeError(f"{backend_kind}: {failure_marker}")
+            if target_hwnd == foreground_hwnd:
+                return
+            target_root = get_ancestor(target_hwnd, GA_ROOT)
+            foreground_root = get_ancestor(foreground_hwnd, GA_ROOT)
+            if not target_root or not foreground_root or target_root != foreground_root:
+                raise RuntimeError(f"{backend_kind}: {failure_marker}")
+            return
 
         target_hwnd = int(getattr(target, "hwnd", 0) or 0)
         foreground_hwnd = int(win32gui.GetForegroundWindow() or 0)
@@ -584,3 +675,47 @@ def _crop_image_to_screen_rect(
     if crop_right <= crop_left or crop_bottom <= crop_top:
         raise RuntimeError("Crop region outside source image")
     return image.crop((crop_left, crop_top, crop_right, crop_bottom))
+
+
+class _VirtualScreenBounds:
+    """Лениво вычисленные границы виртуального экрана (SM_XVIRTUALSCREEN и т.д.)."""
+
+    def __init__(self) -> None:
+        self._bounds: tuple[int, int, int, int] | None = None
+
+    def get(self) -> tuple[int, int, int, int] | None:
+        if self._bounds is not None:
+            return self._bounds
+        try:
+            user32 = ctypes.windll.user32
+            x = int(user32.GetSystemMetrics(76))  # SM_XVIRTUALSCREEN
+            y = int(user32.GetSystemMetrics(77))  # SM_YVIRTUALSCREEN
+            width = int(user32.GetSystemMetrics(78))  # SM_CXVIRTUALSCREEN
+            height = int(user32.GetSystemMetrics(79))  # SM_CYVIRTUALSCREEN
+            if width <= 0 or height <= 0:
+                return None
+            self._bounds = (x, y, x + width, y + height)
+            return self._bounds
+        except Exception:
+            return None
+
+
+_VIRTUAL_SCREEN_BOUNDS = _VirtualScreenBounds()
+
+
+def _clamp_region_to_virtual_screen(
+    rect: tuple[int, int, int, int],
+) -> tuple[int, int, int, int] | None:
+    """Пересечение региона захвата с границами виртуального экрана.
+
+    DXcam валидирует region по размеру рабочего стола и выбрасывает
+    ``Invalid Region: Region should be in <W>x<H>`` для свёрнутых окон
+    (GetWindowRect отдаёт координаты -32000) и для окон, уехавших за
+    границы монитора. Вместо падения обрезаем регион до пересечения:
+    пустое пересечение -> None (вызывающий код поднимает штатную ошибку
+    паузы). Используется DXcam/MSS-путём захвата; PrintWindow не меняется.
+    """
+    bounds = _VIRTUAL_SCREEN_BOUNDS.get()
+    if bounds is None:
+        return rect
+    return _intersect_screen_rect(rect, bounds)

@@ -1039,7 +1039,10 @@ class CaptureMixin:
 
     def _configured_backend_selection(self) -> str:
         selection = str(self._config.ocr_reader_backend_selection or "auto").strip().lower()
-        if selection in {"auto", "rapidocr"}:
+        # "winocr" — явный выбор системного Windows Media OCR. Ранее здесь
+        # допускались только auto/rapidocr, и значение winocr молча
+        # превращалось в auto.
+        if selection in {"auto", "rapidocr", "winocr"}:
             return selection
         return "auto"
 

@@ -103,7 +103,7 @@ renpy = []
 
 [ocr_reader]
 enabled = true
-backend_selection = "rapidocr"
+backend_selection = "auto"
 capture_backend = "dxcam"
 # Строгий режим DXcam: цепочка захвата содержит ТОЛЬКО dxcam — никакого
 # фолбэка на mss/pyautogui. Сбой или потеря фокуса = тихая пауза, а при
