@@ -103,9 +103,8 @@ def test_win32_occlusion_scan_preserves_pointer_sized_hwnds(
         lambda _target_value, _profile: (0, 0, 20, 20),
     )
 
-    assert win32_backend._win32_capture_region_occluded(
-        _target(),
-        OcrCaptureProfile(),
+    assert (
+        win32_backend._win32_capture_region_occluded(_target(), OcrCaptureProfile())
     ) is True
     assert user32.GetWindow.restype is win32_backend.ctypes.wintypes.HWND
     assert user32.GetWindow.argtypes == [
@@ -113,6 +112,119 @@ def test_win32_occlusion_scan_preserves_pointer_sized_hwnds(
         win32_backend.ctypes.wintypes.UINT,
     ]
     assert visible_candidates == [large_hwnd]
+
+
+def _install_occlusion_fake_api(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    class_names: dict[int, str] | None = None,
+    cloaked_hwnds: set[int] | None = None,
+) -> SimpleNamespace:
+    """Собирает фейковый user32 (+dwmapi) для чекера окклюзии: один
+    видимый кандидат над целью, пересекающий регион захвата."""
+
+    class _Win32Function:
+        def __init__(self, callback) -> None:
+            self._callback = callback
+            self.argtypes = None
+            self.restype = None
+
+        def __call__(self, *args):
+            return self._callback(*args)
+
+    candidate_hwnd = 202
+
+    def _get_window(hwnd: int, _command: int) -> int:
+        return candidate_hwnd if int(hwnd) == 101 else 0
+
+    def _get_pid(hwnd: int, pid_pointer) -> int:
+        pid_pointer._obj.value = 77 if int(hwnd) == 101 else 88
+        return 1
+
+    def _is_visible(_hwnd: int) -> int:
+        return 1
+
+    def _get_rect(_hwnd: int, rect_pointer) -> int:
+        rect_pointer._obj.left = 0
+        rect_pointer._obj.top = 0
+        rect_pointer._obj.right = 20
+        rect_pointer._obj.bottom = 20
+        return 1
+
+    def _get_class_name(hwnd: int, buffer, _max_count: int) -> int:
+        name = str((class_names or {}).get(int(hwnd), ""))
+        buffer.value = name
+        return len(name)
+
+    def _dwm_cloaked(_hwnd, _attr, value_pointer, _size) -> int:
+        # HWND в фейке не конвертируем через int(): c_void_p в ряде
+        # сборок Python не поддерживает int() (ValueError на bytes).
+        # Кандидат в этой фикстуре всегда один (202).
+        value_pointer._obj.value = 1 if candidate_hwnd in (cloaked_hwnds or set()) else 0
+        return 0
+
+    user32 = SimpleNamespace(
+        IsWindow=_Win32Function(lambda _hwnd: 1),
+        GetWindowThreadProcessId=_Win32Function(_get_pid),
+        GetWindow=_Win32Function(_get_window),
+        IsWindowVisible=_Win32Function(_is_visible),
+        IsIconic=_Win32Function(lambda _hwnd: 0),
+        GetWindowRect=_Win32Function(_get_rect),
+        GetClassNameW=_Win32Function(_get_class_name),
+    )
+    windll = SimpleNamespace(
+        user32=user32,
+        dwmapi=SimpleNamespace(DwmGetWindowAttribute=_Win32Function(_dwm_cloaked)),
+    )
+    monkeypatch.setattr(win32_backend.ctypes, "windll", windll, raising=False)
+    monkeypatch.setattr(
+        win32_backend,
+        "_capture_region_rect",
+        lambda _target_value, _profile: (0, 0, 20, 20),
+    )
+    return user32
+
+
+def test_occlusion_checker_ignores_shell_taskbar_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Панель задач (Shell_TrayWnd) над регионом OCR не считается
+    окклюзией: главный источник ложных срабатываний DXcam."""
+    _install_occlusion_fake_api(
+        monkeypatch,
+        class_names={202: "Shell_TrayWnd"},
+    )
+
+    assert (
+        win32_backend._win32_capture_region_occluded(_target(), OcrCaptureProfile())
+    ) is False
+
+
+def test_occlusion_checker_ignores_dwm_cloaked_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Невидимые DWM-cloaked UWP-окна (Widgets/InputHost) не считаются
+    окклюзией, хотя IsWindowVisible возвращает для них True."""
+    _install_occlusion_fake_api(monkeypatch, cloaked_hwnds={202})
+
+    assert (
+        win32_backend._win32_capture_region_occluded(_target(), OcrCaptureProfile())
+    ) is False
+
+
+def test_occlusion_checker_counts_real_visible_window_as_occluder(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Обычное видимое окно чужого процесса над регионом OCR по-прежнему
+    считается настоящей окклюзией (фильтр мусора не глушит чекер)."""
+    _install_occlusion_fake_api(
+        monkeypatch,
+        class_names={202: "Chrome_WidgetWin_1"},
+    )
+
+    assert (
+        win32_backend._win32_capture_region_occluded(_target(), OcrCaptureProfile())
+    ) is True
 
 
 def _install_foreground_api(
@@ -549,10 +661,12 @@ def test_smart_foreground_capture_error_reroutes_to_printwindow(
 
 
 @pytest.mark.parametrize("selection", ["auto", "dxcam", "mss", "pyautogui"])
-def test_explicit_pixel_backend_rejects_occluded_capture_region(
+def test_explicit_pixel_backend_returns_occluded_foreground_frame(
     monkeypatch: pytest.MonkeyPatch,
     selection: str,
 ) -> None:
+    """При активном foreground-окне окклюзия региона НЕ отбрасывает кадр:
+    флаг остаётся только телеметрией, кадр возвращается доверенным."""
     class _PixelBackend:
         kind = selection
 
@@ -574,23 +688,22 @@ def test_explicit_pixel_backend_rejects_occluded_capture_region(
     )
     backend._backends = [pixel_backend]
 
-    with pytest.raises(RuntimeError, match="capture_region_occluded_by_other_window"):
-        backend.capture_frame(_target(foreground=True), OcrCaptureProfile())
+    frame = backend.capture_frame(_target(foreground=True), OcrCaptureProfile())
 
-    assert pixel_backend.calls == 0
+    assert frame == "unsafe-frame"
+    assert pixel_backend.calls == 1
     assert backend.last_capture_region_occluded is True
-    assert backend.last_capture_content_trusted is False
-    assert (
-        backend.last_capture_untrusted_reason
-        == "capture_region_occluded_by_other_window"
-    )
+    assert backend.last_capture_content_trusted is True
+    assert backend.last_capture_untrusted_reason == ""
 
 
 @pytest.mark.parametrize("selection", ["auto", "dxcam", "mss", "pyautogui"])
-def test_pixel_backend_rejects_capture_region_that_becomes_occluded(
+def test_pixel_backend_returns_frame_that_becomes_occluded(
     monkeypatch: pytest.MonkeyPatch,
     selection: str,
 ) -> None:
+    """Окклюзия, проявившаяся после захвата, не отбрасывает кадр
+    pixel-бэкенда при активном foreground-окне (только телеметрия)."""
     class _PixelBackend:
         kind = "dxcam" if selection == "auto" else selection
 
@@ -618,17 +731,54 @@ def test_pixel_backend_rejects_capture_region_that_becomes_occluded(
     )
     backend._backends = [pixel_backend]
 
-    with pytest.raises(RuntimeError, match="capture_region_occluded_by_other_window"):
-        backend.capture_frame(_target(foreground=True), OcrCaptureProfile())
+    frame = backend.capture_frame(_target(foreground=True), OcrCaptureProfile())
 
+    assert frame == "unsafe-frame"
     assert pixel_backend.calls == 1
     assert len(occlusion_checks) == 2
     assert backend.last_capture_region_occluded is True
-    assert backend.last_capture_content_trusted is False
-    assert (
-        backend.last_capture_untrusted_reason
-        == "capture_region_occluded_by_other_window"
+    assert backend.last_capture_content_trusted is True
+    assert backend.last_capture_untrusted_reason == ""
+
+
+@pytest.mark.parametrize("selection", ["auto", "dxcam", "mss", "pyautogui"])
+def test_occlusion_checker_failure_does_not_reject_foreground_pixel_capture(
+    monkeypatch: pytest.MonkeyPatch,
+    selection: str,
+) -> None:
+    """Сбой чекера окклюзии при активном foreground-окне трактуется как
+    «регион свободен»: кадр возвращается, окклюзия не фиксируется."""
+    class _PixelBackend:
+        kind = "dxcam" if selection == "auto" else selection
+
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def is_available(self) -> bool:
+            return True
+
+        def capture_frame(self, _target, _profile):
+            self.calls += 1
+            return "frame"
+
+    def _broken_checker(_target, _profile) -> bool:
+        raise RuntimeError("checker exploded")
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    pixel_backend = _PixelBackend()
+    backend = Win32CaptureBackend(
+        selection=selection,
+        occlusion_checker=_broken_checker,
     )
+    backend._backends = [pixel_backend]
+
+    frame = backend.capture_frame(_target(foreground=True), OcrCaptureProfile())
+
+    assert frame == "frame"
+    assert pixel_backend.calls == 1
+    assert backend.last_capture_region_occluded is False
+    assert backend.last_capture_content_trusted is True
+    assert backend.last_capture_untrusted_reason == ""
 
 
 def test_smart_post_capture_occlusion_reroutes_to_printwindow(

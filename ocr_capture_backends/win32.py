@@ -75,11 +75,72 @@ def _configure_user32_occlusion_signatures(user32: Any) -> None:
             [ctypes.wintypes.HWND, ctypes.POINTER(ctypes.wintypes.RECT)],
             ctypes.wintypes.BOOL,
         ),
+        (
+            "GetClassNameW",
+            [ctypes.wintypes.HWND, ctypes.c_wchar_p, ctypes.c_int],
+            ctypes.c_int,
+        ),
     )
     for name, argtypes, restype in signatures:
-        function = getattr(user32, name)
+        # Отсутствующие функции (например, в фейковом user32 тестов)
+        # молча пропускаются: сам чекер окклюзии обрабатывает их ошибки.
+        function = getattr(user32, name, None)
+        if function is None:
+            continue
         function.argtypes = argtypes
         function.restype = restype
+
+
+_SHELL_WINDOW_CLASSES = frozenset(
+    {
+        "Shell_TrayWnd",
+        "Shell_SecondaryTrayWnd",
+        "Progman",
+        "WorkerW",
+    }
+)
+
+
+def _candidate_is_ignored_occluder(user32: Any, candidate: int) -> bool:
+    """True для окон, не являющихся реальной окклюзией региона OCR.
+
+    Отфильтровываются: DWM-cloaked окна (невидимые UWP/XAML-хосты вроде
+    Widgets/InputHost, которые ``IsWindowVisible`` считает видимыми) и
+    окна оболочки Windows (панель задач, Progman/WorkerW). Именно они
+    давали ложные срабатывания окклюзии при активном foreground-окне.
+    Любая ошибка при проверке трактуется как «не игнорируем», чтобы
+    сохранить прежнее поведение и совместимость с фейковым user32 тестов.
+    """
+    try:
+        class_buf = ctypes.create_unicode_buffer(256)
+        if (
+            int(user32.GetClassNameW(candidate, class_buf, 256) or 0) > 0
+            and class_buf.value in _SHELL_WINDOW_CLASSES
+        ):
+            return True
+    except Exception:
+        pass
+    try:
+        dwmapi = ctypes.windll.dwmapi
+        cloaked = ctypes.wintypes.DWORD(0)
+        DWMWA_CLOAKED = 14
+        if (
+            int(
+                dwmapi.DwmGetWindowAttribute(
+                    ctypes.wintypes.HWND(candidate),
+                    ctypes.wintypes.DWORD(DWMWA_CLOAKED),
+                    ctypes.byref(cloaked),
+                    ctypes.sizeof(cloaked),
+                )
+                or 0
+            )
+            == 0
+            and cloaked.value != 0
+        ):
+            return True
+    except Exception:
+        pass
+    return False
 
 
 def _win32_capture_region_occluded(
@@ -112,18 +173,19 @@ def _win32_capture_region_occluded(
         visited += 1
         try:
             if bool(user32.IsWindowVisible(candidate)) and not bool(user32.IsIconic(candidate)):
-                candidate_pid = ctypes.wintypes.DWORD()
-                user32.GetWindowThreadProcessId(candidate, ctypes.byref(candidate_pid))
-                rect = ctypes.wintypes.RECT()
-                if (
-                    int(candidate_pid.value or 0) != int(target_pid.value or 0)
-                    and bool(user32.GetWindowRect(candidate, ctypes.byref(rect)))
-                    and _rects_intersect(
-                        capture_rect,
-                        (int(rect.left), int(rect.top), int(rect.right), int(rect.bottom)),
-                    )
-                ):
-                    return True
+                if not _candidate_is_ignored_occluder(user32, candidate):
+                    candidate_pid = ctypes.wintypes.DWORD()
+                    user32.GetWindowThreadProcessId(candidate, ctypes.byref(candidate_pid))
+                    rect = ctypes.wintypes.RECT()
+                    if (
+                        int(candidate_pid.value or 0) != int(target_pid.value or 0)
+                        and bool(user32.GetWindowRect(candidate, ctypes.byref(rect)))
+                        and _rects_intersect(
+                            capture_rect,
+                            (int(rect.left), int(rect.top), int(rect.right), int(rect.bottom)),
+                        )
+                    ):
+                        return True
             candidate = int(user32.GetWindow(candidate, GW_HWNDPREV) or 0)
         except Exception:
             return True
@@ -436,7 +498,8 @@ class Win32CaptureBackend:
         selection_may_fallback_to_pixels = (
             pixel_only_selection or self.selection == _CAPTURE_BACKEND_PRINTWINDOW
         )
-        should_check_occlusion = bool(getattr(target, "is_foreground", False)) and (
+        target_is_foreground = bool(getattr(target, "is_foreground", False))
+        should_check_occlusion = target_is_foreground and (
             self.selection == _CAPTURE_BACKEND_SMART
             or (is_windows() and selection_may_fallback_to_pixels)
         )
@@ -444,16 +507,10 @@ class Win32CaptureBackend:
             try:
                 capture_region_occluded = bool(self._occlusion_checker(target, profile))
             except Exception:
-                capture_region_occluded = True
-        if capture_region_occluded and pixel_only_selection:
-            untrusted_reason = "capture_region_occluded_by_other_window"
-            self._set_last_backend(kind=self.selection, detail=untrusted_reason)
-            self._set_last_capture_trust(
-                occluded=True,
-                trusted=False,
-                reason=untrusted_reason,
-            )
-            raise RuntimeError(f"{self.selection}: {untrusted_reason}")
+                # Чекер упал при активном foreground-окне: регион считается
+                # свободным для захвата. Для smart сохраняем рерут в
+                # PrintWindow (True), для pixel-выборок кадр не блокируем.
+                capture_region_occluded = self.selection == _CAPTURE_BACKEND_SMART
         backends = self._ordered_backends_for_target(
             target,
             capture_region_occluded=capture_region_occluded,
@@ -478,8 +535,14 @@ class Win32CaptureBackend:
                     try:
                         capture_region_occluded = bool(self._occlusion_checker(target, profile))
                     except Exception:
-                        capture_region_occluded = True
-                    if capture_region_occluded:
+                        capture_region_occluded = self.selection == _CAPTURE_BACKEND_SMART
+                    if capture_region_occluded and self.selection == _CAPTURE_BACKEND_SMART:
+                        # Smart: окклюзия, проявившаяся во время захвата,
+                        # рерутит цепочку в PrintWindow (окно-уровневый
+                        # захват мимо чужих пикселей). Pixel-выборки
+                        # (auto/dxcam/mss/pyautogui) при активном
+                        # foreground-окне кадр НЕ отбрасывают: флаг
+                        # окклюзии остаётся только телеметрией.
                         untrusted_reason = "capture_region_occluded_by_other_window"
                         self._set_last_backend(kind=kind, detail=untrusted_reason)
                         self._set_last_capture_trust(
@@ -510,7 +573,14 @@ class Win32CaptureBackend:
                     else "selected"
                 )
                 self._set_last_backend(kind=kind, detail=last_backend_detail)
-                capture_content_trusted = not capture_region_occluded or window_level_capture
+                # Foreground-кадр по определению показывает экран с активным
+                # целевым окном: даже при зафиксированном флаге окклюзии
+                # (телеметрия) он не помечается как недоверенный.
+                capture_content_trusted = (
+                    window_level_capture
+                    or target_is_foreground
+                    or not capture_region_occluded
+                )
                 capture_untrusted_reason = (
                     "capture_region_occluded_by_other_window"
                     if not capture_content_trusted
