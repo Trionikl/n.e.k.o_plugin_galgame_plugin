@@ -70,7 +70,7 @@ def _target_window_rect_win32(target: DetectedGameWindow) -> tuple[int, int, int
     try:
         import win32gui
     except ImportError:
-        from .win32_compat import get_window_rect as _ctypes_get_window_rect
+        from ..win32_compat import get_window_rect as _ctypes_get_window_rect
 
         def _read_rect() -> tuple[int, int, int, int]:
             return _ctypes_get_window_rect(int(target.hwnd))
@@ -453,8 +453,10 @@ def _target_client_rect_win32(target: DetectedGameWindow) -> tuple[int, int, int
     try:
         import win32gui
     except ImportError:
-        from .win32_compat import client_to_screen as _ctypes_client_to_screen
-        from .win32_compat import get_client_rect as _ctypes_get_client_rect
+        from ..win32_compat import (
+            client_to_screen as _ctypes_client_to_screen,
+            get_client_rect as _ctypes_get_client_rect,
+        )
 
         def _read_rect_ctypes() -> tuple[int, int, int, int]:
             left, top, right, bottom = _ctypes_get_client_rect(int(target.hwnd))

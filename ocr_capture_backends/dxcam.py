@@ -206,7 +206,7 @@ class DxcamCaptureBackend:
         normally without a session reset or camera recreation.
         """
         try:
-            from .win32_compat import is_iconic as _is_iconic_compat
+            from ..win32_compat import is_iconic as _is_iconic_compat
 
             minimized = bool(_is_iconic_compat(int(getattr(target, "hwnd", 0) or 0)))
         except Exception:
