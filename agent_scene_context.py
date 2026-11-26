@@ -139,7 +139,7 @@ class AgentSceneContextMixin:
                 and local_progress_summary
                 and previous_scene_summary != local_progress_summary
             ):
-                separator = " 最新进展："
+                separator = " Последний прогресс: "
                 latest_reserved_chars = min(600, len(local_progress_summary))
                 previous_budget = max(
                     1,
@@ -203,7 +203,7 @@ class AgentSceneContextMixin:
 
     @staticmethod
     def _format_scene_line(line: dict[str, Any], *, index: int | None = None) -> str:
-        speaker = str(line.get("speaker") or "旁白").strip() or "旁白"
+        speaker = str(line.get("speaker") or "Рассказчик").strip() or "Рассказчик"
         text = str(line.get("text") or "").strip()
         if not text:
             return ""
@@ -267,20 +267,23 @@ class AgentSceneContextMixin:
 
         continuity = _confirmed_lines(continuity_lines)[-2:]
         parts: list[str] = [
-            "Galgame 实时剧情增量：",
-            "回应约束：只回应“本次回应对象”；连续性背景仅供理解，不要复述或回应。",
+            "Галгейм: живое обновление сюжета:",
+            "Право на молчание: если реплика бытовая, рядовая или без "
+            "эмоционального триггера — верни ровно [PASS]. Отвечай только на "
+            "«Объект ответа»; непрерывный контекст — фон для понимания, не "
+            "пересказывай и не отвечай на него.",
         ]
         if continuity:
-            parts.extend(("", "连续性背景（最多 2 条，不是回应对象）："))
+            parts.extend(("", "Непрерывный контекст (максимум 2 строки, НЕ объект ответа):"))
             preview = [
                 cls._format_scene_line(line, index=index)
                 for index, line in enumerate(continuity, 1)
             ]
             parts.extend(f"- {line}" for line in preview if line)
 
-        parts.extend(("", "本次回应对象："))
+        parts.extend(("", "Объект ответа:"))
         if stable_delta:
-            parts.append("最新稳定台词：")
+            parts.append("Новейшие стабильные реплики:")
             latest_line = cls._format_scene_line(stable_delta[-1])
             if latest_line:
                 parts.append(f"- {latest_line}")
@@ -299,10 +302,10 @@ class AgentSceneContextMixin:
             else:
                 selected_choices.append(rendered)
         if selected_choices:
-            parts.append("玩家刚刚选择：")
+            parts.append("Игрок только что выбрал:")
             parts.extend(f"- {choice}" for choice in selected_choices)
         if visible_choices:
-            parts.append("刚刚出现的可见选项：")
+            parts.append("Только что появились видимые варианты:")
             parts.extend(f"- {choice}" for choice in visible_choices)
 
         return "\n".join(parts).strip()
@@ -354,28 +357,28 @@ class AgentSceneContextMixin:
         ]
 
         parts: list[str] = [
-            "累计剧情背景（仅供理解，不要复述）：",
-            str(summary or "").strip() or "暂时没有足够剧情上下文。",
+            "Накопленный сюжетный фон (только для понимания, не пересказывай):",
+            str(summary or "").strip() or "Пока недостаточно сюжетного контекста.",
         ]
 
         observed_preview = [cls._format_scene_line(line, index=i) for i, line in enumerate(observed_lines[-3:], 1)]
         observed_preview = [line for line in observed_preview if line]
         if observed_preview:
             parts.append("")
-            parts.append("待确认候选（仅供观察，不要作为确定事实回应）：")
-            parts.extend(f"- {line}（OCR 候选，尚未稳定确认）" for line in observed_preview)
+            parts.append("Кандидаты на подтверждение (только наблюдение, не отвечай как на факт):")
+            parts.extend(f"- {line} (OCR-кандидат, ещё не подтверждён)" for line in observed_preview)
 
         parts.append("")
-        parts.append("关键变化：")
-        parts.append("- 以下结构化要点用于理解累计脉络；不要把旧要点当作本次新增内容复述。")
+        parts.append("Ключевые изменения:")
+        parts.append("- Структурированные тезисы ниже нужны для понимания накопленной линии; не пересказывай старые тезисы как новое.")
         if key_points:
             for point in key_points[:6]:
-                label = cls._KEY_POINT_LABELS.get(str(point.get("type") or ""), "剧情线索")
+                label = cls._KEY_POINT_LABELS.get(str(point.get("type") or ""), "Сюжетная деталь")
                 text = str(point.get("text") or "").strip()
                 if text:
-                    parts.append(f"- {label}：{text[:160]}")
+                    parts.append(f"- {label}: {text[:160]}")
         else:
-            parts.append("- 暂无额外结构化关键点；请只基于“本次回应对象”自然回应。")
+            parts.append("- Дополнительных структурированных тезисов нет; отвечай естественно только на «Объект ответа».")
 
         focus_points = [
             str(point.get("text") or "").strip()
@@ -384,18 +387,18 @@ class AgentSceneContextMixin:
             and str(point.get("text") or "").strip()
         ][:3]
         parts.append("")
-        parts.append("当前可关注点：")
-        parts.append("- 仅用于理解剧情；实际回应必须以“本次回应对象”为准。")
+        parts.append("Текущие точки внимания:")
+        parts.append("- Только для понимания сюжета; фактический ответ — строго по «Объекту ответа».")
         if focus_points:
             parts.extend(f"- {text[:160]}" for text in focus_points)
         elif new_stable_lines or new_choices:
-            parts.append("- 可以自然评论本次新增内容中的情绪、选择或处境。")
+            parts.append("- Можно естественно отозваться на эмоцию, выбор или ситуацию из нового.")
         else:
-            parts.append("- 当前没有新的已确认回应对象。")
+            parts.append("- Сейчас нет новых подтверждённых объектов для ответа.")
 
         parts.append("")
-        parts.append("本次回应对象：")
-        parts.append("新增稳定台词：")
+        parts.append("Объект ответа:")
+        parts.append("Новые стабильные реплики:")
         stable_preview = [
             cls._format_scene_line(line, index=i)
             for i, line in enumerate(new_stable_lines[-5:], 1)
@@ -404,7 +407,7 @@ class AgentSceneContextMixin:
         if stable_preview:
             parts.extend(f"- {line}" for line in stable_preview)
         else:
-            parts.append("- 暂无新增稳定台词。")
+            parts.append("- Новых стабильных реплик нет.")
 
         selected_choice_preview = [
             cls._format_choice_text(choice)
@@ -422,15 +425,15 @@ class AgentSceneContextMixin:
         visible_choice_preview = [
             choice for choice in visible_choice_preview if choice
         ]
-        parts.append("新增选项：")
+        parts.append("Новые варианты выбора:")
         if selected_choice_preview:
-            parts.append("玩家已选择：")
+            parts.append("Игрок выбрал:")
             parts.extend(f"- {choice}" for choice in selected_choice_preview)
         if visible_choice_preview:
-            parts.append("当前可见选项：")
+            parts.append("Видимые варианты сейчас:")
             parts.extend(f"- {choice}" for choice in visible_choice_preview)
         if not selected_choice_preview and not visible_choice_preview:
-            parts.append("- 暂无新增选项。")
+            parts.append("- Новых вариантов нет.")
 
         return "\n".join(parts).strip()
 
@@ -454,16 +457,16 @@ class AgentSceneContextMixin:
             text = str(line.get("text") or "").strip()
             if not text:
                 continue
-            speaker = str(line.get("speaker") or "旁白").strip() or "旁白"
-            recent_parts.append(f"{speaker}：{text}")
+            speaker = str(line.get("speaker") or "Рассказчик").strip() or "Рассказчик"
+            recent_parts.append(f"{speaker}: {text}")
         if not recent_parts:
             current_text = str(snapshot.get("text") or "").strip()
             if current_text:
-                speaker = str(snapshot.get("speaker") or "旁白").strip() or "旁白"
-                recent_parts.append(f"{speaker}：{current_text}")
-        prefix = f"场景 {scene_id or '(unknown)'}"
+                speaker = str(snapshot.get("speaker") or "Рассказчик").strip() or "Рассказчик"
+                recent_parts.append(f"{speaker}: {current_text}")
+        prefix = f"Сцена {scene_id or '(unknown)'}"
         if route_id:
-            prefix += f" / 路线 {route_id}"
+            prefix += f" / маршрут {route_id}"
         parts: list[str] = [prefix]
         if key_points:
             point_texts = [
@@ -472,11 +475,11 @@ class AgentSceneContextMixin:
                 if isinstance(point, dict) and str(point.get("text") or "").strip()
             ]
             if point_texts:
-                parts.append("关键信息：" + "；".join(point_texts[:6]))
+                parts.append("Ключевая информация: " + "; ".join(point_texts[:6]))
         if recent_parts:
-            parts.append("近期上下文：" + "；".join(recent_parts))
+            parts.append("Недавний контекст: " + "; ".join(recent_parts))
         else:
-            parts.append("暂时没有足够台词上下文。")
+            parts.append("Пока недостаточно контекста реплик.")
         if selected_choices:
             choices = [
                 str(choice.get("text") or "").strip()
@@ -484,7 +487,7 @@ class AgentSceneContextMixin:
                 if isinstance(choice, dict) and str(choice.get("text") or "").strip()
             ]
             if choices:
-                parts.append("最近确认的选项：" + "；".join(choices))
+                parts.append("Недавно подтверждённые варианты: " + "; ".join(choices))
         if visible_choices:
             choices = [
                 str(choice.get("text") or "").strip()
@@ -493,7 +496,7 @@ class AgentSceneContextMixin:
                 and str(choice.get("text") or "").strip()
             ]
             if choices:
-                parts.append("当前可见选项：" + "；".join(choices))
+                parts.append("Текущие видимые варианты: " + "; ".join(choices))
         return " ".join(parts)
 
     def _latest_scene_summary_text(

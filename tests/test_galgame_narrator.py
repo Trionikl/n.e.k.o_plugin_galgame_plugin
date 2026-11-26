@@ -48,6 +48,9 @@ async def test_narrator_mode_behavior(tmp_path: Path) -> None:
     agent._push_agent_message = fake_push # type: ignore
 
     lines = [{"speaker": "Alice", "text": "Hello world", "ts": asyncio.get_running_loop().time()}]
+    # Слои 1-2 (dwell/attention) в этом тесте проверяют только базовую
+    # механику пуша: гейты отключены (отдельные кейсы ниже).
+    agent._context_config = _gates_off_config()
     await agent._maybe_narrate_lines(shared, lines, scene_id="s1", route_id="r1")
     
     assert len(pushed) == 1
@@ -78,6 +81,25 @@ def _narrator_agent(tmp_path: Path, **overrides):
     return agent, plugin
 
 
+def _gates_off_config(**overrides):
+    """Конфиг нарратора для старых тестов: dwell/attention-гейты выключены,
+    чтобы проверялась только базовая механика пуша (Слои 1-2 тестируются
+    отдельными кейсами ниже)."""
+    base = dict(
+        narrator_enabled=True,
+        tts_output_pipeline="agent",
+        narrator_max_lines_per_push=3,
+        narrator_max_chars=240,
+        narrator_drop_after_seconds=12.0,
+        narrator_include_speaker=True,
+        narrator_dwell_min_seconds=0.0,
+        narrator_skip_gap_seconds=2.0,
+        narrator_attention_gate_enabled=False,
+    )
+    base.update(overrides)
+    return SimpleNamespace(**base)
+
+
 def _narrator_lines(ts_offset: float = 0.0) -> list[dict]:
     loop = asyncio.get_running_loop()
     ts = loop.time() - ts_offset
@@ -106,20 +128,7 @@ async def test_agent_pipeline_pushes_game_event_with_respond(tmp_path: Path) -> 
         return True
 
     agent._push_agent_message = fake_push  # type: ignore
-    agent._context_config = SimpleNamespace(  # type: ignore
-        narrator_enabled=True,
-        tts_output_pipeline="agent",
-        narrator_max_lines_per_push=3,
-        narrator_max_chars=240,
-        narrator_drop_after_seconds=12.0,
-        narrator_include_speaker=True,
-        narrator_tts_api_port=None,
-        narrator_tts_game_type="galgame",
-        narrator_tts_lanlan_name="",
-        narrator_tts_mirror_text=True,
-        narrator_tts_interrupt=True,
-        narrator_tts_timeout_seconds=8.0,
-    )
+    agent._context_config = _gates_off_config()  # type: ignore
     shared = {"mode": "companion", "push_notifications": True}
     await agent._maybe_narrate_lines(
         shared, _narrator_lines(), scene_id="s1", route_id="r1"
@@ -154,14 +163,7 @@ async def test_agent_pipeline_skips_push_when_llm_filters_everything(
         return True
 
     agent._push_agent_message = fake_push  # type: ignore
-    agent._context_config = SimpleNamespace(  # type: ignore
-        narrator_enabled=True,
-        tts_output_pipeline="agent",
-        narrator_max_lines_per_push=3,
-        narrator_max_chars=240,
-        narrator_drop_after_seconds=12.0,
-        narrator_include_speaker=True,
-    )
+    agent._context_config = _gates_off_config()  # type: ignore
     shared = {"mode": "narrator", "push_notifications": True}
     await agent._maybe_narrate_lines(
         shared, _narrator_lines(), scene_id="s1", route_id="r1"
@@ -190,20 +192,15 @@ async def test_direct_pipeline_calls_speak_endpoint(tmp_path: Path, monkeypatch)
         return True
 
     agent._push_agent_message = fake_push  # type: ignore
-    agent._context_config = SimpleNamespace(  # type: ignore
-        narrator_enabled=True,
+    agent._context_config = _gates_off_config(
         tts_output_pipeline="direct",
-        narrator_max_lines_per_push=3,
-        narrator_max_chars=240,
-        narrator_drop_after_seconds=12.0,
-        narrator_include_speaker=True,
         narrator_tts_api_port=48999,
         narrator_tts_game_type="galgame",
         narrator_tts_lanlan_name="Ланлан",
         narrator_tts_mirror_text=True,
         narrator_tts_interrupt=True,
         narrator_tts_timeout_seconds=8.0,
-    )
+    )  # type: ignore
     shared = {"mode": "narrator", "push_notifications": True}
     await agent._maybe_narrate_lines(
         shared, _narrator_lines(), scene_id="s1", route_id="r1"
@@ -239,20 +236,15 @@ async def test_direct_pipeline_failure_still_pushes_subtitles(
         return True
 
     agent._push_agent_message = fake_push  # type: ignore
-    agent._context_config = SimpleNamespace(  # type: ignore
-        narrator_enabled=True,
+    agent._context_config = _gates_off_config(
         tts_output_pipeline="direct",
-        narrator_max_lines_per_push=3,
-        narrator_max_chars=240,
-        narrator_drop_after_seconds=12.0,
-        narrator_include_speaker=True,
         narrator_tts_api_port=48999,
         narrator_tts_game_type="galgame",
         narrator_tts_lanlan_name="",
         narrator_tts_mirror_text=True,
         narrator_tts_interrupt=True,
         narrator_tts_timeout_seconds=8.0,
-    )
+    )  # type: ignore
     shared = {"mode": "narrator", "push_notifications": True}
     await agent._maybe_narrate_lines(
         shared, _narrator_lines(), scene_id="s1", route_id="r1"
@@ -285,20 +277,15 @@ async def test_quiet_silent_mode_skips_tts_and_sends_read(
         return True
 
     agent._push_agent_message = fake_push  # type: ignore
-    agent._context_config = SimpleNamespace(  # type: ignore
-        narrator_enabled=True,
+    agent._context_config = _gates_off_config(
         tts_output_pipeline="direct",
-        narrator_max_lines_per_push=3,
-        narrator_max_chars=240,
-        narrator_drop_after_seconds=12.0,
-        narrator_include_speaker=True,
         narrator_tts_api_port=48999,
         narrator_tts_game_type="galgame",
         narrator_tts_lanlan_name="",
         narrator_tts_mirror_text=True,
         narrator_tts_interrupt=True,
         narrator_tts_timeout_seconds=8.0,
-    )
+    )  # type: ignore
     shared = {"mode": "silent", "push_notifications": True}
     await agent._maybe_narrate_lines(
         shared, _narrator_lines(), scene_id="s1", route_id="r1"
@@ -387,3 +374,330 @@ def test_narrator_mode_allows_capsule_delivery(tmp_path: Path) -> None:
     assert _allow(shared_companion) is True
     # push_notifications выключен — капсулы нет.
     assert _allow(shared_narrator_off) is False
+
+
+# ── Слои естественного поведения: dwell / fatigue / право на молчание ──────
+
+
+def _dwell_agent(tmp_path: Path, gateway=None, **config_overrides):
+    """Агент с отключёнными по умолчанию гейтами (для тонкой настройки)."""
+    from tests.support.agent_full_flow import _FakeLLMGateway
+
+    agent, _plugin = _narrator_agent(
+        tmp_path,
+        gateway=gateway or _FakeLLMGateway(
+            narrate_payload={"narration": "Реакция спутницы!", "degraded": False}
+        ),
+    )
+    agent._context_config = _gates_off_config(**config_overrides)  # type: ignore
+    return agent
+
+
+@pytest.mark.asyncio
+async def test_dwell_gate_delays_narration_until_line_settles(tmp_path: Path) -> None:
+    """Слой 1: реплика, живущая на экране >= dwell_min_seconds, получает
+    ответ после dwell-задержки; мгновенного пуша нет."""
+    agent = _dwell_agent(tmp_path, narrator_dwell_min_seconds=0.05)
+    pushed: list[dict] = []
+
+    async def fake_push(shared, **kwargs):
+        pushed.append(kwargs)
+        return True
+
+    agent._push_agent_message = fake_push  # type: ignore
+    shared = {"mode": "companion", "push_notifications": True}
+    await agent._maybe_narrate_lines(
+        shared, _narrator_lines(), scene_id="s1", route_id="r1"
+    )
+    # Мгновенно: пуша ещё нет (dwell-таймер ждёт).
+    assert pushed == []
+    task = agent._narrator_pending_dwell_task
+    assert task is not None
+    await task
+    assert len(pushed) == 1
+    assert pushed[0]["kind"] == "narration"
+
+
+@pytest.mark.asyncio
+async def test_dwell_gate_superseded_by_new_line(tmp_path: Path) -> None:
+    """Слой 1: пришедшая новая реплика заменяет ожидающую — старый кандидат
+    не наррируется (быстрая смена строк = перемотка)."""
+    agent = _dwell_agent(tmp_path, narrator_dwell_min_seconds=0.05)
+    pushed: list[dict] = []
+
+    async def fake_push(shared, **kwargs):
+        pushed.append(kwargs)
+        return True
+
+    agent._push_agent_message = fake_push  # type: ignore
+    shared = {"mode": "companion", "push_notifications": True}
+    await agent._maybe_narrate_lines(
+        shared, _narrator_lines(), scene_id="s1", route_id="r1"
+    )
+    first_task = agent._narrator_pending_dwell_task
+    # Новая реплика (другой текст) приходит до истечения dwell.
+    await agent._maybe_narrate_lines(
+        shared,
+        [{"speaker": "Yukino", "text": "Уже вечер...", "ts": asyncio.get_running_loop().time()}],
+        scene_id="s1",
+        route_id="r1",
+    )
+    # Старая dwell-задача отменена: ожидаем CancelledError при ожидании.
+    try:
+        await first_task
+    except asyncio.CancelledError:
+        pass
+    assert first_task.cancelled()
+    second_task = agent._narrator_pending_dwell_task
+    assert second_task is not None
+    await second_task
+    # Наррирован только актуальный (второй) кандидат.
+    assert len(pushed) == 1
+    assert "Yukino" in str(pushed[0]["content"])
+
+
+@pytest.mark.asyncio
+async def test_dwell_gate_skips_fast_forward_gap(tmp_path: Path) -> None:
+    """Слой 1b: гэп между двумя последними стабилизациями < skip_gap_seconds
+    = перемотка Skip/Ctrl — молчание, LLM не вызывается."""
+    from tests.support.agent_full_flow import _FakeLLMGateway
+
+    gateway = _FakeLLMGateway(
+        narrate_payload={"narration": "Реакция!", "degraded": False}
+    )
+    agent = _dwell_agent(
+        tmp_path,
+        gateway=gateway,
+        narrator_dwell_min_seconds=0.02,
+        narrator_skip_gap_seconds=2.0,
+    )
+    pushed: list[dict] = []
+
+    async def fake_push(shared, **kwargs):
+        pushed.append(kwargs)
+        return True
+
+    agent._push_agent_message = fake_push  # type: ignore
+    loop = asyncio.get_running_loop()
+    now = loop.time()
+    shared = {"mode": "companion", "push_notifications": True}
+    lines = [
+        {"speaker": "A", "text": "Первая строка.", "ts": now - 0.5},
+        {"speaker": "B", "text": "Вторая строка.", "ts": now - 0.2},
+    ]
+    await agent._maybe_narrate_lines(shared, lines, scene_id="s1", route_id="r1")
+    task = agent._narrator_pending_dwell_task
+    assert task is not None
+    await task
+    assert pushed == []
+    assert gateway.narrate_calls == []
+
+
+@pytest.mark.asyncio
+async def test_attention_gate_ignore_consumes_line_without_llm(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Слой 2 (IGNORE ~40%): LLM не вызывается, счётчик усталости ставится."""
+    from market_plugins.galgame_plugin import agent_narrator as narrator_module
+    from tests.support.agent_full_flow import _FakeLLMGateway
+
+    gateway = _FakeLLMGateway(
+        narrate_payload={"narration": "Реакция!", "degraded": False}
+    )
+    agent = _dwell_agent(
+        tmp_path,
+        gateway=gateway,
+        narrator_dwell_min_seconds=0.0,
+        narrator_attention_gate_enabled=True,
+    )
+
+    class _FixedRandom:
+        @staticmethod
+        def random() -> float:
+            return 0.9  # > 0.60 → IGNORE
+
+        @staticmethod
+        def randint(low: int, high: int) -> int:
+            return 3
+
+    monkeypatch.setattr(narrator_module, "_narrator_random", _FixedRandom)
+    pushed: list[dict] = []
+
+    async def fake_push(shared, **kwargs):
+        pushed.append(kwargs)
+        return True
+
+    agent._push_agent_message = fake_push  # type: ignore
+    shared = {"mode": "companion", "push_notifications": True}
+    await agent._maybe_narrate_lines(
+        shared, _narrator_lines(), scene_id="s1", route_id="r1"
+    )
+    assert pushed == []
+    assert gateway.narrate_calls == []
+    assert agent._streak_fatigue == 3
+
+
+@pytest.mark.asyncio
+async def test_attention_gate_fatigue_blocks_followup_lines(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Слой 2: при streak_fatigue > 0 реплики съедаются без обращения к LLM,
+    пока счётчик не обнулится."""
+    from market_plugins.galgame_plugin import agent_narrator as narrator_module
+    from tests.support.agent_full_flow import _FakeLLMGateway
+
+    gateway = _FakeLLMGateway(
+        narrate_payload={"narration": "Реакция!", "degraded": False}
+    )
+    agent = _dwell_agent(
+        tmp_path,
+        gateway=gateway,
+        narrator_dwell_min_seconds=0.0,
+        narrator_attention_gate_enabled=True,
+    )
+    agent._streak_fatigue = 2
+
+    class _FixedRandom:
+        @staticmethod
+        def random() -> float:
+            return 0.1  # DEEP (не понадобится — fatigue съест реплики)
+
+        @staticmethod
+        def randint(low: int, high: int) -> int:
+            return 6
+
+    monkeypatch.setattr(narrator_module, "_narrator_random", _FixedRandom)
+    pushed: list[dict] = []
+
+    async def fake_push(shared, **kwargs):
+        pushed.append(kwargs)
+        return True
+
+    agent._push_agent_message = fake_push  # type: ignore
+    shared = {"mode": "companion", "push_notifications": True}
+    await agent._maybe_narrate_lines(
+        shared, _narrator_lines(), scene_id="s1", route_id="r1"
+    )
+    assert agent._streak_fatigue == 1
+    assert pushed == []
+    await agent._maybe_narrate_lines(
+        shared, _narrator_lines(), scene_id="s1", route_id="r1"
+    )
+    assert agent._streak_fatigue == 0
+    assert pushed == []
+    assert gateway.narrate_calls == []
+
+
+@pytest.mark.asyncio
+async def test_attention_gate_glance_trims_narration_to_15_words(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Слой 2 (GLANCE ~35%): короткая реплика — наррация обрезается до
+    15 слов с многоточием."""
+    from market_plugins.galgame_plugin import agent_narrator as narrator_module
+    from tests.support.agent_full_flow import _FakeLLMGateway
+
+    long_reply = " ".join(f"слово{i}" for i in range(1, 21))
+    gateway = _FakeLLMGateway(
+        narrate_payload={"narration": long_reply, "degraded": False}
+    )
+    agent = _dwell_agent(
+        tmp_path,
+        gateway=gateway,
+        narrator_dwell_min_seconds=0.0,
+        narrator_attention_gate_enabled=True,
+    )
+
+    class _FixedRandom:
+        @staticmethod
+        def random() -> float:
+            return 0.3  # 0.25 <= roll < 0.60 → GLANCE
+
+        @staticmethod
+        def randint(low: int, high: int) -> int:
+            return 4
+
+    monkeypatch.setattr(narrator_module, "_narrator_random", _FixedRandom)
+    pushed: list[dict] = []
+
+    async def fake_push(shared, **kwargs):
+        pushed.append(kwargs)
+        return True
+
+    agent._push_agent_message = fake_push  # type: ignore
+    shared = {"mode": "companion", "push_notifications": True}
+    await agent._maybe_narrate_lines(
+        shared, _narrator_lines(), scene_id="s1", route_id="r1"
+    )
+    assert len(pushed) == 1
+    # Обрезка по словам считается по наррации (без рамки события
+    # "[Игра] Taylor:" — спикер первой строки, он идёт в event-текст).
+    event_text = str(pushed[0]["content"])
+    narration_part = (
+        event_text.split("Taylor: ", 1)[1] if "Taylor: " in event_text else event_text
+    )
+    words = narration_part.replace("…", "").split()
+    assert len(words) == 15
+    assert narration_part.endswith("…")
+
+
+@pytest.mark.asyncio
+async def test_right_to_silence_pass_marker_blocks_push(
+    tmp_path: Path,
+) -> None:
+    """Слой 3: [PASS] от модели = полная тишина — ни пуша, ни TTS."""
+    from tests.support.agent_full_flow import _FakeLLMGateway
+
+    gateway = _FakeLLMGateway(
+        narrate_payload={"narration": "[PASS]", "degraded": False}
+    )
+    agent = _dwell_agent(tmp_path, gateway=gateway, narrator_dwell_min_seconds=0.0)
+    pushed: list[dict] = []
+
+    async def fake_push(shared, **kwargs):
+        pushed.append(kwargs)
+        return True
+
+    agent._push_agent_message = fake_push  # type: ignore
+    shared = {"mode": "companion", "push_notifications": True}
+    await agent._maybe_narrate_lines(
+        shared, _narrator_lines(), scene_id="s1", route_id="r1"
+    )
+    assert pushed == []
+    assert len(gateway.narrate_calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_smart_reading_pipeline_skips_tts_on_pass_marker() -> None:
+    """Слой 3 в SmartReadingPipeline: [PASS] → TTS не вызывается."""
+    from market_plugins.galgame_plugin.smart_reading_pipeline import (
+        SmartReadingConfig,
+        SmartReadingPipeline,
+    )
+
+    llm_calls: list[str] = []
+    tts_chunks: list[bytes] = []
+
+    async def fake_llm(text, context):
+        llm_calls.append(text)
+        return {"narration": "[PASS]"}
+
+    async def fake_tts(text):
+        tts_chunks.append(text.encode("utf-8"))
+        yield b"audio"
+        return
+
+    pipeline = SmartReadingPipeline(
+        config=SmartReadingConfig(debounce_seconds=0.0, llm_timeout_seconds=1.0),
+        llm_fn=fake_llm,
+        tts_fn=fake_tts,
+    )
+    await pipeline.submit("Рядовая бытовая реплика", screen_type="dialogue")
+    # Даём фоновым задачам завершиться.
+    for _ in range(20):
+        if not pipeline.is_processing and llm_calls:
+            break
+        await asyncio.sleep(0.01)
+    await asyncio.sleep(0.05)
+    assert llm_calls, "LLM должен был вызваться"
+    assert tts_chunks == [], "[PASS] не должен доходить до TTS"

@@ -137,6 +137,18 @@ class GalgameNarratorConfig:
     # Минимальный интервал между ответами агента на реплики игры (сек).
     # 0 — агент отвечает на каждую реплику (прежнее поведение).
     narrator_respond_min_interval_seconds: float = 0.0
+    # Слой 1 (физика времени чтения): ответ на реплику готовится только
+    # если она прожила на экране >= dwell_min_seconds после стабилизации.
+    # Замена стабильной строки быстрее skip_gap_seconds = режим перемотки
+    # (Skip/Ctrl) — компаньон молчит, LLM не вызывается. Дефолты кода —
+    # OFF (детерминизм тестов/легких окружений); прод-включение задаёт
+    # секция [narrator] в plugin.toml (dwell_min_seconds/attention_gate_enabled).
+    narrator_dwell_min_seconds: float = 0.0
+    narrator_skip_gap_seconds: float = 2.0
+    # Слой 2 (вероятностное внимание): взвешенный бросок DEEP/GLANCE/
+    # IGNORE до обращения к LLM; между «внимательными» ответами держится
+    # пауза усталости в несколько реплик (streak_fatigue).
+    narrator_attention_gate_enabled: bool = False
 
 
 @dataclass(slots=True)
@@ -386,6 +398,18 @@ class GalgameConfig:
         "narrator_respond_min_interval_seconds": (
             "narrator",
             "narrator_respond_min_interval_seconds",
+        ),
+        "narrator_dwell_min_seconds": (
+            "narrator",
+            "narrator_dwell_min_seconds",
+        ),
+        "narrator_skip_gap_seconds": (
+            "narrator",
+            "narrator_skip_gap_seconds",
+        ),
+        "narrator_attention_gate_enabled": (
+            "narrator",
+            "narrator_attention_gate_enabled",
         ),
         "memory_reader_enabled": ("memory_reader", "memory_reader_enabled"),
         "memory_reader_textractor_path": ("memory_reader", "memory_reader_textractor_path"),

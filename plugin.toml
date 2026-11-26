@@ -74,6 +74,13 @@ max_chars = 240
 drop_after_seconds = 12.0
 dedupe_window = 128
 include_speaker = true
+# Слой 1 (физика времени чтения): реплика отвечает только если прожила
+# на экране >= dwell_min_seconds; замена строки быстрее skip_gap_seconds
+# = перемотка (Skip/Ctrl) — молчание без LLM.
+dwell_min_seconds = 2.5
+skip_gap_seconds = 2.0
+# Слой 2 (вероятностное внимание): DEEP/GLANCE/IGNORE с паузой усталости.
+attention_gate_enabled = true
 direct_audio_enabled = false
 tts_model = "gemini-2.5-flash-preview-tts"
 tts_voice = "Leda"

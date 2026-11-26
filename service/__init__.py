@@ -845,6 +845,17 @@ def build_config(raw_config: dict[str, Any]) -> GalgameConfig:
         narrator_tts_timeout_seconds=_coerce_float(
             narrator_obj.get("tts_timeout_seconds"), 8.0, minimum=1.0
         ),
+        # Слой 1 (dwell/перемотка) и Слой 2 (вероятностное внимание).
+        # Дефолты — OFF; прод-включение — секция [narrator] в plugin.toml.
+        narrator_dwell_min_seconds=_coerce_float(
+            narrator_obj.get("dwell_min_seconds"), 0.0, minimum=0.0
+        ),
+        narrator_skip_gap_seconds=_coerce_float(
+            narrator_obj.get("skip_gap_seconds"), 2.0, minimum=0.0
+        ),
+        narrator_attention_gate_enabled=_coerce_bool(
+            narrator_obj.get("attention_gate_enabled"), False
+        ),
         memory_reader_enabled=_coerce_bool(
             memory_reader_obj.get("enabled"),
             _default_memory_reader_enabled(),

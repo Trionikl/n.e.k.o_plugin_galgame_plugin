@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
+import random as _narrator_random
 import time
 from collections import deque
 from typing import Any, Mapping
@@ -21,6 +22,15 @@ def _narrator_bounded_text(text: Any, limit: int = 120) -> str:
 _NARRATOR_ALLOWED_MODES = frozenset({"narrator", "companion", "choice_advisor", "silent"})
 # Режимы, при которых озвучивание через TTS блокируется (только лог/субтитры).
 _NARRATOR_QUIET_MODES = frozenset({"silent", "quiet"})
+
+
+def _narrator_is_pass_marker(text: str) -> bool:
+    """Право на молчание (Слой 3): служебный маркер [PASS] от модели.
+
+    Принимает регистронезависимые варианты "[PASS]", "pass", "[ pass ]".
+    Маркер или пустой ответ = осознанное молчание: ни пуша, ни TTS.
+    """
+    return text.strip().strip("[] \t").upper() == "PASS"
 
 # Реальный TTS-эндпоинт ядра N.E.K.O: POST /api/game/{game_type}/speak на
 # main-сервере (main_routers/game_router/runtime.py, game_project_speak).
@@ -187,6 +197,18 @@ class GalgameNarratorMixin:
             "min_respond_interval": float(
                 getattr(cfg, "narrator_respond_min_interval_seconds", 0.0) or 0.0
             ),
+            # Слой 1 (dwell) и Слой 2 (вероятностное внимание).
+            # Дефолты кода — OFF (детерминизм тестов/легких окружений);
+            # прод-включение — секция [narrator] в plugin.toml.
+            "dwell_min_seconds": float(
+                getattr(cfg, "narrator_dwell_min_seconds", 0.0) or 0.0
+            ),
+            "skip_gap_seconds": float(
+                getattr(cfg, "narrator_skip_gap_seconds", 2.0) or 0.0
+            ),
+            "attention_gate_enabled": bool(
+                getattr(cfg, "narrator_attention_gate_enabled", False)
+            ),
         }
 
     @staticmethod
@@ -195,6 +217,133 @@ class GalgameNarratorMixin:
         return mode in _NARRATOR_QUIET_MODES
 
     async def _maybe_narrate_lines(
+        self,
+        shared: dict[str, Any],
+        lines: list[dict[str, Any]],
+        *,
+        scene_id: str,
+        route_id: str,
+    ) -> None:
+        """Слой 1 (физика времени чтения): dwell-гейт перед наррацией.
+
+        Ответ на реплику готовится только если она прожила на экране
+        >= ``dwell_min_seconds`` после стабилизации. Пока dwell-таймер
+        ждёт, пришедшая новая реплика заменяет кандидата (быстрая смена
+        строк = перемотка Skip/Ctrl — компаньон молчит). Гейт полностью
+        локальный: ни LLM, ни TTS до его прохождения не вызываются.
+        """
+        mode = str(shared.get("mode") or "").strip().lower()
+        if mode not in _NARRATOR_ALLOWED_MODES:
+            return
+        conf = self._narrator_config()
+        if not conf.get("enabled", True):
+            return
+        pipeline = conf.get("pipeline", "agent")
+        if pipeline == "off":
+            return
+
+        dwell_seconds = max(0.0, float(conf.get("dwell_min_seconds", 0.0) or 0.0))
+        newest = lines[-1] if isinstance(lines, list) and lines else None
+        candidate_key = ""
+        if isinstance(newest, Mapping):
+            raw_key = f"{newest.get('speaker') or ''}:{newest.get('text') or ''}"
+            candidate_key = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()[:16]
+        if dwell_seconds <= 0.0 or not candidate_key:
+            # Гейт выключен или кандидат нечитаем — прежнее поведение.
+            await self._narrate_lines_core(
+                shared, lines, scene_id=scene_id, route_id=route_id
+            )
+            return
+        # Та же реплика уже ждёт своего dwell — не пересобираем таймер.
+        if (
+            str(getattr(self, "_narrator_pending_key", "")) == candidate_key
+            and not self._narrator_pending_dwell_done()
+        ):
+            return
+        # Новая реплика отменяет ожидающую (fast text advance = перемотка).
+        self._narrator_cancel_pending_dwell()
+        self._narrator_pending_key = candidate_key
+        task = asyncio.ensure_future(
+            self._narrate_after_dwell(
+                shared,
+                lines,
+                scene_id=scene_id,
+                route_id=route_id,
+                dwell_seconds=dwell_seconds,
+                candidate_key=candidate_key,
+            )
+        )
+        self._narrator_pending_dwell_task = task
+
+    def _narrator_pending_dwell_done(self) -> bool:
+        task = getattr(self, "_narrator_pending_dwell_task", None)
+        return task is None or task.done()
+
+    def _narrator_cancel_pending_dwell(self) -> None:
+        task = getattr(self, "_narrator_pending_dwell_task", None)
+        if task is not None and not task.done():
+            task.cancel()
+        self._narrator_pending_dwell_task = None
+
+    def _narrator_stable_gap_seconds(
+        self, lines: list[dict[str, Any]], now_mono: float
+    ) -> float:
+        """Гэп (сек) между ts последней стабильной строки и предыдущей.
+
+        Маленький гэп между последовательными стабилизациями — признак
+        перемотки (Skip/Ctrl). 0.0 = гэп неизвестен (нет ts/одна строка) —
+        проверка не применяется (graceful degradation).
+        """
+        if not isinstance(lines, list) or len(lines) < 2:
+            return 0.0
+        newest_ts = _narrator_to_monotonic(
+            lines[-1].get("ts") if isinstance(lines[-1], Mapping) else None, now_mono
+        )
+        prev_ts = _narrator_to_monotonic(
+            lines[-2].get("ts") if isinstance(lines[-2], Mapping) else None, now_mono
+        )
+        if newest_ts <= 0.0 or prev_ts <= 0.0 or newest_ts <= prev_ts:
+            return 0.0
+        return newest_ts - prev_ts
+
+    async def _narrate_after_dwell(
+        self,
+        shared: dict[str, Any],
+        lines: list[dict[str, Any]],
+        *,
+        scene_id: str,
+        route_id: str,
+        dwell_seconds: float,
+        candidate_key: str,
+    ) -> None:
+        try:
+            await asyncio.sleep(dwell_seconds)
+        except asyncio.CancelledError:
+            return
+        # За время dwell пришла новая реплика: кандидат устарел (это была
+        # перемотка/следующая строка) — осознанное молчание.
+        if str(getattr(self, "_narrator_pending_key", "")) != candidate_key:
+            self._narrator_trace(
+                "dropped: dwell_superseded (fast text advance)"
+            )
+            return
+        self._narrator_pending_dwell_task = None
+        now_mono = asyncio.get_running_loop().time()
+        # Слой 1b: гэп между двумя последними стабилизациями короче
+        # skip_gap_seconds = режим перемотки — молчим без LLM.
+        conf = self._narrator_config()
+        skip_gap = max(0.0, float(conf.get("skip_gap_seconds", 2.0) or 0.0))
+        gap = self._narrator_stable_gap_seconds(lines, now_mono)
+        if skip_gap > 0.0 and 0.0 < gap < skip_gap:
+            self._narrator_trace(
+                f"dropped: fast_forward_skip gap_s={gap:.2f} < skip_gap_s={skip_gap:g}"
+            )
+            return
+        await self._narrate_lines_core(
+            shared, lines, scene_id=scene_id, route_id=route_id
+        )
+
+    async def _narrate_lines_core(
         self,
         shared: dict[str, Any],
         lines: list[dict[str, Any]],
@@ -250,6 +399,45 @@ class GalgameNarratorMixin:
                 f"lines={len(lines)}"
             )
             return
+
+        # ─── Слой 2: вероятностное внимание и усталость (Zero-LLM Gate) ────
+        # До валидации и LLM-вызова: DEEP/GLANCE разрешают запрос (GLANCE
+        # дополнительно требует короткий ответ), IGNORE/SILENCE — осознанный
+        # пропуск. Между «внимательными» ответами счётчик усталости
+        # съедает несколько реплик подряд без обращения к LLM.
+        glance = False
+        if bool(conf.get("attention_gate_enabled", False)):
+            fatigue = int(getattr(self, "_streak_fatigue", 0) or 0)
+            if fatigue > 0:
+                self._streak_fatigue = fatigue - 1
+                self._narrator_trace(
+                    f"dropped: attention_fatigue streak_left={fatigue - 1} "
+                    f"lines={len(lines)}"
+                )
+                return
+            roll = _narrator_random.random()
+            if roll < 0.25:
+                # DEEP (~25%): развернутая реакция разрешена.
+                self._streak_fatigue = _narrator_random.randint(6, 8)
+                attention_decision = "DEEP"
+            elif roll < 0.60:
+                # GLANCE (~35%): короткая реплика (до 10-15 слов).
+                self._streak_fatigue = _narrator_random.randint(4, 5)
+                attention_decision = "GLANCE"
+                glance = True
+            else:
+                # IGNORE / SILENCE (~40%): LLM не вызывается вовсе.
+                self._streak_fatigue = _narrator_random.randint(2, 3)
+                self._narrator_trace(
+                    f"dropped: attention_ignore fatigue_next={self._streak_fatigue} "
+                    f"lines={len(lines)}"
+                )
+                return
+            self._narrator_attention_decision = attention_decision
+            self._narrator_trace(
+                f"attention_gate: {attention_decision} "
+                f"fatigue_next={self._streak_fatigue} lines={len(lines)}"
+            )
         max_chars = conf.get("max_chars", 240)
         drop_after = conf.get("drop_after", 12.0)
         max_lines = conf.get("max_lines", 3)
@@ -402,7 +590,15 @@ class GalgameNarratorMixin:
             )
             llm_started = time.monotonic()
             try:
-                res = await narrate({"lines": combined_core.split("\n"), "scene_id": scene_id})
+                narrate_request: dict[str, Any] = {
+                    "lines": combined_core.split("\n"),
+                    "scene_id": scene_id,
+                }
+                if glance:
+                    # GLANCE-режим (Слой 2): модель явно просится на
+                    # короткую живую фразу (10-15 слов).
+                    narrate_request["glance"] = True
+                res = await narrate(narrate_request)
                 narration = str(res.get("narration") or "").strip()
                 degraded = bool(res.get("degraded")) if isinstance(res, Mapping) else False
                 reason = str(res.get("diagnostic") or res.get("reason") or "") if isinstance(res, Mapping) else ""
@@ -414,7 +610,24 @@ class GalgameNarratorMixin:
                         "diagnostic": reason[:200],
                     },
                 )
+                if narration and _narrator_is_pass_marker(narration):
+                    # Право на молчание (Слой 3): [PASS] = полная тишина —
+                    # ни пуша в интерфейс, ни TTS-озвучки.
+                    self._narrator_trace(
+                        "dropped: right_to_silence ([PASS] marker) "
+                        f"attention={getattr(self, '_narrator_attention_decision', '')}"
+                    )
+                    return
                 if narration:
+                    if glance:
+                        # GLANCE: жёсткий пост-трим до 15 слов — короткая
+                        # реплика даже при игнорировании инструкции моделью.
+                        glance_words = narration.split()
+                        if len(glance_words) > 15:
+                            narration = " ".join(glance_words[:15]) + "…"
+                            self._narrator_trace(
+                                "glance trimmed narration to 15 words"
+                            )
                     clean_narration = narration
                 else:
                     self._narrator_trace(

@@ -1361,5 +1361,17 @@
   "ui.install.winocr.lang.group_label": "Windows OCR 识别语言",
   "ui.install.winocr.lang.auto": "自动",
   "ui.install.winocr.lang.ru": "俄语",
-  "ui.install.winocr.lang.en": "英语"
+  "ui.install.winocr.lang.en": "英语",
+  "ui.flash.agent_rate_set": "回应频率：{sec}",
+  "ui.flash.playback_set": "模式：{playback}",
+  "ui.ocr.winocr_lang_hint_modern": "默认 RU — 正确读取西里尔字母和拉丁名字。AUTO 可能切换到 EN 并开始音译西里尔字母。",
+  "ui.playback.off": "关闭",
+  "ui.settings.agent_rate.120s": "最多每 2 分钟一次",
+  "ui.settings.agent_rate.15s": "最多每 15 秒一次",
+  "ui.settings.agent_rate.300s": "最多每 5 分钟一次",
+  "ui.settings.agent_rate.30s": "最多每 30 秒一次",
+  "ui.settings.agent_rate.60s": "最多每 1 分钟一次",
+  "ui.settings.agent_rate.every": "每一句",
+  "ui.settings.agent_rate.label": "回应频率",
+  "ui.settings.agent_rate.note": "代理回应游戏台词的频率。间隔越大——刷屏和滞后越少。剧情上下文始终更新。"
 }

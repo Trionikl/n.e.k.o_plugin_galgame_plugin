@@ -1795,7 +1795,7 @@ async def test_scene_summary_ignores_legacy_memory_input(
     pushed_content = str(ctx.pushed_messages[-1]["content"])
     host_visible_content = pushed_content
 
-    assert "======[角色身份]" not in pushed_content
+    assert "======[ЛИЧНОСТЬ ПЕРСОНАЖА]" not in pushed_content
     assert "Cross-scene memory" not in pushed_content
     assert "CURRENT OCR SCENE SUMMARY MUST SURVIVE" in host_visible_content
 
@@ -4464,8 +4464,8 @@ async def test_degraded_scene_summary_does_not_mark_visible_choice_as_selected(
     )
 
     summary = str(meta["scene_summary"])
-    assert "最近确认的选项：unselected route" not in summary
-    assert "最近确认的选项：legacy shown route" not in summary
+    assert "Недавно подтверждённые варианты: unselected route" not in summary
+    assert "Недавно подтверждённые варианты: legacy shown route" not in summary
     assert "unselected route" in summary
     assert "legacy shown route" in summary
 
@@ -4514,8 +4514,8 @@ async def test_degraded_scene_summary_defaults_missing_choice_state_to_selected(
     )
 
     summary = str(meta["scene_summary"])
-    assert "最近确认的选项：chosen route" in summary
-    assert "当前可见选项：chosen route" not in summary
+    assert "Недавно подтверждённые варианты: chosen route" in summary
+    assert "Видимые варианты сейчас:chosen route" not in summary
 
 
 @pytest.mark.asyncio
@@ -5904,7 +5904,7 @@ async def test_trusted_source_handoff_submits_new_suffix_on_transition_tick(
 
     assert len(ctx.pushed_messages) == 2
     response_target = str(ctx.pushed_messages[-1]["content"]).split(
-        "本次回应对象：", 1
+        "Объект ответа:", 1
     )[-1]
     assert "new suffix" in response_target
     assert "overlap" not in response_target
@@ -6515,7 +6515,7 @@ async def test_scene_summary_new_line_is_the_only_response_target(
     assert pushed["metadata"]["new_stable_line_count"] == 1
     assert pushed["metadata"]["new_choice_count"] == 0
     content = str(pushed["content"])
-    response_target = content.split("本次回应对象：", 1)[1]
+    response_target = content.split("Объект ответа:", 1)[1]
     assert "scene-a dialogue line 6." in response_target
     assert "scene-a dialogue line 1." not in response_target
     assert "scene-a dialogue line 5." not in response_target
@@ -6568,11 +6568,11 @@ async def test_scene_summary_selected_choice_is_new_after_same_visible_choice(
     )
     await _drain_agent_summary_tasks(agent)
     visible_target = str(ctx.pushed_messages[-1]["content"]).split(
-        "本次回应对象：",
+        "Объект ответа:",
         1,
     )[1]
-    assert "当前可见选项：" not in visible_target
-    assert "玩家已选择：" not in visible_target
+    assert "Видимые варианты сейчас:" not in visible_target
+    assert "Игрок выбрал:" not in visible_target
 
     selected_choice = {
         **visible_choice,
@@ -6616,10 +6616,10 @@ async def test_scene_summary_selected_choice_is_new_after_same_visible_choice(
     assert ctx.pushed_messages[-1]["metadata"]["kind"] == "scene_delta"
     assert ctx.pushed_messages[-1]["metadata"]["new_choice_count"] == 1
     response_target = str(ctx.pushed_messages[-1]["content"]).split(
-        "本次回应对象：",
+        "Объект ответа:",
         1,
     )[1]
-    assert "玩家刚刚选择：" in response_target
+    assert "Игрок только что выбрал:" in response_target
     assert "陪她回家" in response_target
 
 
@@ -7054,7 +7054,7 @@ async def test_scene_summary_guard_state_is_preserved_for_data_source_change(
         for message in ctx.pushed_messages
     )
     response_target = str(ctx.pushed_messages[-1]["content"]).split(
-        "本次回应对象：", 1
+        "Объект ответа:", 1
     )[1]
     assert "new suffix" in response_target
     assert "same content" not in response_target
@@ -7267,9 +7267,9 @@ async def test_scene_summary_prompt_forbids_recent_sentence_and_question_ending_
     await _drain_agent_summary_tasks(agent)
 
     content = str(ctx.pushed_messages[-1]["content"])
-    assert "只回应“本次回应对象”" in content
-    assert "连续性背景仅供理解，不要复述或回应" in content
-    assert "累计剧情背景" not in content
+    assert "Отвечай только на «Объект ответа»" in content
+    assert "непрерывный контекст — фон для понимания" in content
+    assert "Накопленный сюжетный фон" not in content
 
 
 @pytest.mark.asyncio
@@ -7742,16 +7742,16 @@ async def test_game_llm_agent_scene_summary_push_formats_key_points_and_stable_l
 
     content = ctx.pushed_messages[-1]["content"]
     assert ctx.pushed_messages[-1]["metadata"]["kind"] == "scene_delta"
-    assert "连续性背景（最多 2 条，不是回应对象）：" in content
-    assert "本次回应对象：" in content
-    assert "最新稳定台词：" in content
+    assert "Непрерывный контекст (максимум 2 строки, НЕ объект ответа):" in content
+    assert "Объект ответа:" in content
+    assert "Новейшие стабильные реплики:" in content
     assert "稳定台词 8" in content
     assert "稳定台词 6" in content
     assert "稳定台词 7" in content
     assert "陪雪乃回家" not in content
     assert "雪乃嘴上冷淡" not in content
     assert "也许我还想再确认一下。" not in content
-    response_target = content.split("本次回应对象：", 1)[1]
+    response_target = content.split("Объект ответа:", 1)[1]
     assert "稳定台词 8" in response_target
     assert "稳定台词 7" not in response_target
     assert len(fake_gateway.summarize_calls) == 1
@@ -7804,15 +7804,15 @@ async def test_game_llm_agent_scene_summary_fallback_marks_observed_as_tentative
     )
 
     assert meta["summary_source"] == "local_context"
-    assert "累计剧情背景（仅供理解，不要复述）：" in content
-    assert "暂时没有足够台词上下文" in content
-    assert "本次回应对象：" in content
-    assert "暂无新增稳定台词" in content
-    candidate_title = "待确认候选（仅供观察，不要作为确定事实回应）："
+    assert "Накопленный сюжетный фон (только для понимания, не пересказывай):" in content
+    assert "Пока недостаточно контекста реплик" in content
+    assert "Объект ответа:" in content
+    assert "Новых стабильных реплик нет" in content
+    candidate_title = "Кандидаты на подтверждение (только наблюдение, не отвечай как на факт):"
     assert candidate_title in content
-    assert "雪乃：「也许我并不讨厌这样。」（OCR 候选，尚未稳定确认）" in content
+    assert "雪乃：「也许我并不讨厌这样。」 (OCR-кандидат, ещё не подтверждён)" in content
     assert "也许我并不讨厌这样。" not in content.split(candidate_title, 1)[0]
-    assert "也许我并不讨厌这样。" not in content.split("本次回应对象：", 1)[1]
+    assert "也许我并不讨厌这样。" not in content.split("Объект ответа:", 1)[1]
 
 
 @pytest.mark.asyncio
@@ -7985,9 +7985,9 @@ async def test_redacted_seq_384_392_replay_stays_clean_through_401_outbound(
     assert "最大值为16" not in outbound
     assert "Cross-scene memory" not in outbound
     candidate_section = outbound.split(
-        "待确认候选（仅供观察，不要作为确定事实回应）：",
+        "Кандидаты на подтверждение (только наблюдение, не отвечай как на факт):",
         1,
-    )[-1].split("\n关键变化：", 1)[0]
+    )[-1].split("\nКлючевые изменения:", 1)[0]
     assert "出家门后，算上换乘我一共坐了2个小时的电车。" not in candidate_section
 
 

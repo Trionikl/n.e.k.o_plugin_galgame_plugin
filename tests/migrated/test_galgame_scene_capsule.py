@@ -444,7 +444,7 @@ async def test_later_sequence_less_history_event_wins_over_older_sequenced_event
 
     assert len(ctx.pushed_messages) == 1
     response_target = str(ctx.pushed_messages[0]["content"]).split(
-        "本次回应对象：", 1
+        "Объект ответа:", 1
     )[-1]
     assert latest_choice_text in response_target
     assert str(old_line["text"]) not in response_target
@@ -482,7 +482,7 @@ async def test_scene_delta_includes_fixed_character_anchor(tmp_path: Path) -> No
     await agent.drain_summary_tasks(timeout=1.0)
 
     pushed_content = str(ctx.pushed_messages[0]["content"])
-    assert "======[角色身份]" in pushed_content
+    assert "======[ЛИЧНОСТЬ ПЕРСОНАЖА]" in pushed_content
     assert "Murasame" in pushed_content
     assert str(line["text"]) in pushed_content
 
@@ -534,7 +534,7 @@ async def test_choices_shown_event_submits_complete_menu_atomically(tmp_path: Pa
     assert len(ctx.pushed_messages) == 1
     pushed = ctx.pushed_messages[0]
     assert pushed["metadata"]["new_choice_count"] == 3
-    response_target = str(pushed["content"]).split("本次回应对象：", 1)[-1]
+    response_target = str(pushed["content"]).split("Объект ответа:", 1)[-1]
     assert all(choice["text"] in response_target for choice in choices)
 
     await agent.tick(shared)
@@ -595,7 +595,7 @@ async def test_choices_shown_event_bounds_rendered_menu_items(tmp_path: Path) ->
     assert len(ctx.pushed_messages) == 1
     pushed = ctx.pushed_messages[0]
     assert pushed["metadata"]["new_choice_count"] == 3
-    response_target = str(pushed["content"]).split("本次回应对象：", 1)[-1]
+    response_target = str(pushed["content"]).split("Объект ответа:", 1)[-1]
     assert all(choice["text"] in response_target for choice in choices[-3:])
     assert all(choice["text"] not in response_target for choice in choices[:2])
 
@@ -736,7 +736,7 @@ async def test_route_less_line_event_inherits_current_route_for_capsule(
     assert len(ctx.pushed_messages) == 1
     assert ctx.pushed_messages[0]["metadata"]["route_id"] == "route-a"
     response_target = str(ctx.pushed_messages[0]["content"]).split(
-        "本次回应对象：", 1
+        "Объект ответа:", 1
     )[-1]
     assert str(line["text"]) in response_target
     assert str(old_line["text"]) not in response_target
@@ -1527,7 +1527,7 @@ async def test_trusted_memory_to_ocr_handoff_skips_overlap_and_pushes_new_suffix
     assert ctx.pushed_messages[-1]["coalesce_key"] == first_key
     assert "genuinely new suffix" in str(ctx.pushed_messages[-1]["content"])
     assert "same handoff line" not in str(ctx.pushed_messages[-1]["content"]).split(
-        "本次回应对象：", 1
+        "Объект ответа:", 1
     )[-1]
 
 
@@ -2100,7 +2100,7 @@ async def test_new_capsule_cancels_old_retry_and_commits_superseded_events(
     assert len(ctx.attempted_contents) == 2
     assert len(ctx.pushed_messages) == 1
     response_target = str(ctx.pushed_messages[0]["content"]).split(
-        "本次回应对象：", 1
+        "Объект ответа:", 1
     )[-1]
     assert str(second_line["text"]) in response_target
     assert str(first_line["text"]) not in response_target
@@ -2432,7 +2432,7 @@ async def test_superseded_reservation_stays_owned_during_new_retry(
     assert len(ctx.attempted_contents) == 3
     assert len(ctx.pushed_messages) == 1
     response_target = str(ctx.pushed_messages[0]["content"]).split(
-        "本次回应对象：", 1
+        "Объект ответа:", 1
     )[-1]
     assert str(second_line["text"]) in response_target
     assert str(first_line["text"]) not in response_target
@@ -2473,7 +2473,7 @@ async def test_no_seq_history_window_slide_does_not_replay_old_tail(
     await agent.drain_summary_tasks(timeout=1.0)
     assert len(ctx.pushed_messages) == 2
     response_target = str(ctx.pushed_messages[-1]["content"]).split(
-        "本次回应对象：", 1
+        "Объект ответа:", 1
     )[-1]
     assert str(third_line["text"]) in response_target
     assert str(second_line["text"]) not in response_target
@@ -6449,7 +6449,7 @@ async def test_mixed_capsule_candidates_use_occurrence_chronology(
 
     assert len(ctx.pushed_messages) == 1
     response_target = str(ctx.pushed_messages[0]["content"]).split(
-        "本次回应对象：",
+        "Объект ответа:",
         1,
     )[-1]
     assert str(newer_fallback["text"]) in response_target

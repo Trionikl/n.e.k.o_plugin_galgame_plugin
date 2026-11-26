@@ -653,6 +653,13 @@ class GalgameLLMBackend:
         if operation == "narrate_line":
             lines = list(context.get("lines") or [])
             joined = "\n".join(str(item) for item in lines)
+            if bool(context.get("glance")):
+                # GLANCE (Слой 2 вероятностного внимания): требуем очень
+                # короткую живую фразу — поверх любых других инструкций.
+                joined += (
+                    "\n(Требование режима GLANCE: ответь одной очень короткой "
+                    "живой фразой — не больше 10–15 слов.)"
+                )
             return [
                 {
                     "role": "system",
@@ -720,10 +727,15 @@ class GalgameLLMBackend:
             "4. If the dialogue is already in Russian, return it verbatim (trim "
             "leading/trailing whitespace and stray brackets), do not paraphrase.\n"
             "5. If there is no real dialogue at all (only UI noise or empty "
-            "input), return an empty string for 'narration'.\n\n"
+            "input), return an empty string for 'narration'.\n"
+            "6. RIGHT TO SILENCE: if the line is mundane, routine, or carries no "
+            "emotional trigger (background chatter, menus of daily life, plain "
+            "exposition), return exactly the marker [PASS] as the 'narration' "
+            "value. Staying silent on a mundane line is a valid and correct "
+            "answer; do not force a comment.\n\n"
             "Output MUST be a JSON object with a single key \"narration\" whose "
-            "value is the clean, speech-ready string (possibly empty). No markdown, "
-            "no code fences, no extra keys."
+            "value is the clean, speech-ready string (possibly the marker [PASS]). "
+            "No markdown, no code fences, no extra keys."
         )
 
     def _parse_json_object(self, raw_text: str) -> dict[str, Any]:

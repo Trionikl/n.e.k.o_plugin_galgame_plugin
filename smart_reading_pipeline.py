@@ -307,6 +307,13 @@ class SmartReadingPipeline:
             if not narration.strip():
                 self._trace(f"generation #{generation_id}: LLM вернул пусто, skip TTS")
                 return
+            if narration.strip().strip("[] \t").upper() == "PASS":
+                # Право на молчание (Слой 3): служебный маркер [PASS] —
+                # осознанное молчание, TTS-озвучка не вызывается.
+                self._trace(
+                    f"generation #{generation_id}: LLM вернул [PASS], right_to_silence"
+                )
+                return
 
             # ─── 2) TTS: стриминг audio-чанков ──────────────────────────────
             first_chunk = await self._run_tts(generation_id, narration)

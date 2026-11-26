@@ -83,7 +83,7 @@ def test_compose_handles_missing_blocks() -> None:
 def test_wrap_push_message_drops_empty_blocks() -> None:
     composer = PushComposer()
     text = composer.wrap_push_message("", "character only")
-    assert text.startswith("======[游戏动态]")
+    assert text.startswith("======[ИГРОВАЯ ДИНАМИКА]")
     assert "character only" in text
     assert "📍" not in text  # no plot block leaked through
 

@@ -144,7 +144,7 @@ class PushComposer:
         plot_text: str,
         character_text: str,
         *,
-        header: str = "======[游戏动态]",
+        header: str = "======[ИГРОВАЯ ДИНАМИКА]",
         footer: str = "======",
     ) -> str:
         """Render the final wire-format text the catgirl actually sees.
@@ -193,7 +193,7 @@ class PushComposer:
             for entry in key_lines:
                 if not isinstance(entry, dict):
                     continue
-                speaker = self._strip(entry.get("speaker")) or "旁白"
+                speaker = self._strip(entry.get("speaker")) or "Рассказчик"
                 text = self._strip(entry.get("text"))
                 if text:
                     lines.append(f"💬「{speaker}：{text}」")
@@ -201,7 +201,7 @@ class PushComposer:
         new_choices = plot_update.get("new_choices")
         if isinstance(new_choices, list) and new_choices:
             lines.append("")
-            lines.append("❓ 新选择：")
+            lines.append("❓ Новые варианты выбора:")
             for choice in new_choices:
                 if not isinstance(choice, dict):
                     continue
@@ -230,11 +230,11 @@ class PushComposer:
         fixed = self._strip(payload.get("fixed_character"))
 
         lines: list[str] = []
-        header = "======[角色身份]"
+        header = "======[ЛИЧНОСТЬ ПЕРСОНАЖА]"
         if fixed:
-            header += f"（锁定：{fixed}）"
+            header += f" (зафиксирован: {fixed})"
         elif level:
-            header += f"（{level}）"
+            header += f" ({level})"
         lines.append(header)
 
         for name, rendered in characters.items():

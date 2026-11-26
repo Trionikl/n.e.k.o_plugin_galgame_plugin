@@ -268,6 +268,14 @@ def _make_effective_config(bridge_root: Path, **overrides: object) -> dict[str, 
             "auto_detect": True,
             "poll_interval_seconds": 1,
         },
+        # Слои естественного поведения выключены в тестах: проверяется
+        # детерминированная механика пушей, а не гейты (их тестируют
+        # отдельные кейсы в tests/test_galgame_narrator.py).
+        "narrator": {
+            "dwell_min_seconds": 0.0,
+            "skip_gap_seconds": 2.0,
+            "attention_gate_enabled": False,
+        },
     }
     for key, value in overrides.items():
         if isinstance(value, dict) and isinstance(config.get(key), dict):

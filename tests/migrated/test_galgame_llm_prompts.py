@@ -294,8 +294,8 @@ def test_scene_delta_capsule_only_exposes_latest_confirmed_target() -> None:
         ],
     )
 
-    response_target = content.split("本次回应对象：", 1)[1]
-    continuity = content.split("连续性背景（最多 2 条，不是回应对象）：", 1)[1].split("本次回应对象：", 1)[0]
+    response_target = content.split("Объект ответа:", 1)[1]
+    continuity = content.split("Непрерывный контекст (максимум 2 строки, НЕ объект ответа):", 1)[1].split("Объект ответа:", 1)[0]
     assert "current target" in response_target
     assert "earlier delta" not in content
     assert "previous one" in continuity
@@ -305,8 +305,8 @@ def test_scene_delta_capsule_only_exposes_latest_confirmed_target() -> None:
     assert "Stay" in response_target
     assert "Leave" in response_target
     assert "累计剧情" not in content
-    assert "关键变化" not in content
-    assert "当前可关注点" not in content
+    assert "Ключевые изменения" not in content
+    assert "Текущие точки внимания" not in content
 
 
 def test_scene_delta_capsule_preserves_complete_visible_choice_group() -> None:
