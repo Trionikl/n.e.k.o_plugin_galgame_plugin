@@ -7,6 +7,7 @@ import threading
 import time
 from typing import Any
 
+from .trace_log import trace
 from .ocr_runtime_types import OcrTextBox
 
 __all__ = ["WinOcrBackend"]
@@ -114,6 +115,9 @@ def _recognize_bytes_sync(winocr_module: Any, rgba: bytes, width: int, height: i
 _OCR_ENGINE_CACHE: dict[str, Any] = {}
 _OCR_ENGINE_CACHE_LOCK = threading.Lock()
 
+# Языки, для которых строка [DEVICE] уже записана (дедуп без спама).
+_OCR_DEVICE_LOGGED_LANGS: set[str] = set()
+
 
 def _get_ocr_engine(winocr_module: Any, lang: str) -> Any:
     """Возвращает закешированный OcrEngine для языка, создавая при необходимости."""
@@ -139,6 +143,16 @@ def _get_ocr_engine(winocr_module: Any, lang: str) -> Any:
         if engine is None:
             raise RuntimeError("winocr: OcrEngine could not be created")
         _OCR_ENGINE_CACHE[lang] = engine
+        if lang not in _OCR_DEVICE_LOGGED_LANGS:
+            _OCR_DEVICE_LOGGED_LANGS.add(lang)
+            try:
+                trace(
+                    "DEVICE",
+                    "OCR: Windows Media OCR | Device: CPU (AVX2)",
+                    {"lang": lang},
+                )
+            except Exception:
+                pass
         return engine
 
 

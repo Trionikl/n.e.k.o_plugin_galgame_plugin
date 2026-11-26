@@ -17,6 +17,9 @@ except ImportError:  # pragma: no cover
 _LOGGER = logging.getLogger(__name__)
 _MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
+# Сигнатуры провайдеров, для которых строка [DEVICE] уже записана.
+_DEVICE_LOG_SIGNATURES: set[str] = set()
+
 
 class VisionModelLoader:
     """ONNX screen-classifier loader with provider detection and session cache."""
@@ -84,6 +87,7 @@ class VisionModelLoader:
                 self.last_error = f"session_load_failed:{path}: {type(exc).__name__}: {exc}"
                 _LOGGER.warning("failed to load vision ONNX session %s: %s", path, exc)
                 return None
+            self._log_device_line()
             if self._warmup_enabled:
                 try:
                     self._warmup(session)
@@ -96,6 +100,31 @@ class VisionModelLoader:
                     )
             self._sessions[model_name] = session
             return session
+
+    def _log_device_line(self) -> None:
+        """Строка [DEVICE] в trace.log: устройство классификатора экранов.
+
+        Дедуп по набору провайдеров — лог при старте и смене бэкенда.
+        """
+        providers = [str(provider) for provider in (self._providers or []) if provider]
+        if not providers:
+            return
+        signature = "|".join(providers)
+        if signature in _DEVICE_LOG_SIGNATURES:
+            return
+        _DEVICE_LOG_SIGNATURES.add(signature)
+        primary = providers[0]
+        device = "DirectML (GPU)" if "dml" in primary.lower() else "CPU"
+        try:
+            from ...trace_log import trace
+
+            trace(
+                "DEVICE",
+                f"Vision Classifier | Device: {device}",
+                {"providers": providers},
+            )
+        except Exception:
+            pass
 
     def reload(self, model_name: str) -> Any | None:
         model_name = str(model_name or "").strip()

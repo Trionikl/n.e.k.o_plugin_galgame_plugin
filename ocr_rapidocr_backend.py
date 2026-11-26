@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 import threading
 import time
 from typing import Any
@@ -9,6 +10,7 @@ from plugin.plugins._shared.rapidocr.rapidocr_support import (
     load_rapidocr_runtime,
 )
 
+from .trace_log import trace
 from .ocr_runtime_types import (
     _RAPIDOCR_INFERENCE_LOCK,
     _RAPIDOCR_RUNTIME_CACHE_LOCK,
@@ -25,6 +27,42 @@ from .ocr_runtime_types import (
 )
 
 __all__ = ["RapidOcrBackend"]
+
+# Кэш имени видеоадаптера (best-effort, один запрос за процесс): строка
+# [DEVICE] в trace.log должна показывать конкретную карту (AMD Radeon...),
+# а DmlExecutionProvider имя устройства не отдаёт.
+_GPU_ADAPTER_NAME_CACHE: dict[str, str] = {}
+
+
+def _gpu_adapter_name_cached() -> str:
+    """Имя первого видеоадаптера через WMI; '' — если определить не удалось."""
+    cached = _GPU_ADAPTER_NAME_CACHE.get("name")
+    if cached is not None:
+        return cached
+    name = ""
+    if sys.platform == "win32":
+        try:
+            import subprocess
+
+            proc = subprocess.run(
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-Command",
+                    "(Get-CimInstance Win32_VideoController | "
+                    "Select-Object -First 1).Name",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=6,
+            )
+            lines = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
+            if lines:
+                name = lines[0]
+        except Exception:
+            name = ""
+    _GPU_ADAPTER_NAME_CACHE["name"] = name
+    return name
 
 
 def _align_rapidocr_classifier_input_shape(runtime: Any) -> None:
@@ -76,6 +114,7 @@ class RapidOcrBackend:
         self._warmup_completed = False
         self._warmup_error = ""
         self._closed = False
+        self._last_device_signature = ""
 
     def is_available(self) -> bool:
         inspection = inspect_rapidocr_installation(
@@ -138,6 +177,7 @@ class RapidOcrBackend:
             self._runtime = runtime
             self._runtime_cache_acquired = True
             self._runtime_last_used_at = now
+            self._log_device_line()
             return runtime
 
     def warmup_async(self, logger: Any | None = None) -> None:
@@ -166,6 +206,34 @@ class RapidOcrBackend:
                         pass
 
         threading.Thread(target=_warmup, name="galgame-rapidocr-warmup", daemon=True).start()
+
+    def _log_device_line(self) -> None:
+        """Строка [DEVICE] в trace.log: фактическое вычислительное устройство.
+
+        Логируется при старте OCR-рантайма и при смене бэкенда/провайдера
+        (дедуп по набору провайдеров — без спама в цикле).
+        """
+        providers = [str(provider) for provider in self.execution_providers() if provider]
+        if not providers:
+            return
+        signature = "|".join(providers)
+        if signature == self._last_device_signature:
+            return
+        self._last_device_signature = signature
+        primary = providers[0]
+        if "dml" in primary.lower():
+            adapter = _gpu_adapter_name_cached()
+            detail = f"GPU ({adapter}, {primary})" if adapter else f"GPU ({primary})"
+        else:
+            detail = f"CPU ({primary})"
+        try:
+            trace(
+                "DEVICE",
+                f"OCR: RapidOCR | Device: {detail}",
+                {"providers": providers},
+            )
+        except Exception:
+            pass
 
     def execution_providers(self) -> list[str]:
         """Фактические ONNX Runtime провайдеры сессии детектора (диагностика).
