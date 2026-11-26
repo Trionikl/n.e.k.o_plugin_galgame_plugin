@@ -214,9 +214,15 @@ async def test_narrator_mode_capsule_pushes_narration_and_scene_delta(
 ) -> None:
     """1c: в narrator-режиме новая стабильная реплика сразу идёт в капсулу:
     narration (ai_behavior="respond" → ядро ответит и озвучит) + scene_delta
-    (ai_behavior="read" → только контекст LLM, без proactive-ответа)."""
+    (ai_behavior="read" → только контекст LLM, без proactive-ответа).
+    scene_delta включается явно: по умолчанию (scene_delta_enabled=false)
+    пуш scene_delta в narrator-режиме блокируется изоляцией рассказчика."""
     plugin_dir, bridge_root = _make_plugin_dirs(tmp_path)
-    ctx = _Ctx(plugin_dir, _make_effective_config(bridge_root))
+    effective_config = _make_effective_config(
+        bridge_root,
+        narrator={"scene_delta_enabled": True},
+    )
+    ctx = _Ctx(plugin_dir, effective_config)
     gateway = _FakeLLMGateway(
         narrate_payload={"narration": "Первая реплика", "degraded": False}
     )
@@ -225,6 +231,7 @@ async def test_narrator_mode_capsule_pushes_narration_and_scene_delta(
         logger=_Logger(),
         llm_gateway=gateway,
         host_adapter=_FakeHostAdapter(),
+        config=build_config(effective_config),
     )
     line = _summary_test_line("scene-a", 1)
     shared = _shared_state(

@@ -216,6 +216,33 @@ class GalgameNarratorMixin:
         """«Тихо»: реплика в лог/субтитры, но без вызова синтеза речи."""
         return mode in _NARRATOR_QUIET_MODES
 
+    def play_sound_check_phrase(self, phrase: str) -> None:
+        """Саунд-чек (ТЗ): короткая тестовая фраза в TTS, best-effort.
+
+        Вызывается при включении режима сопровождения/рассказчика, чтобы
+        пользователь сразу оценил громкость в динамиках. Прямой TTS-путь
+        ядра N.E.K.O (минуя LLM-фильтр диктора); пустая фраза и pipeline
+        off — тихий выход. Одна сетевая неудача не фатальна.
+        """
+        text = str(phrase or "").strip()
+        if not text:
+            return
+        conf = self._narrator_config()
+        if str(conf.get("pipeline", "agent") or "agent") == "off":
+            self._narrator_trace("sound_check skipped: pipeline_off")
+            return
+        try:
+            task = asyncio.ensure_future(_narrator_direct_tts_speak(conf, text))
+            task.add_done_callback(lambda _task: None)  # не держим ссылку
+            self._narrator_trace(
+                "sound_check: phrase queued",
+                data={"chars": len(text)},
+            )
+        except Exception as exc:
+            self._narrator_trace(
+                f"sound_check failed: {type(exc).__name__}: {exc}"
+            )
+
     async def _maybe_narrate_lines(
         self,
         shared: dict[str, Any],
@@ -405,6 +432,12 @@ class GalgameNarratorMixin:
         # дополнительно требует короткий ответ), IGNORE/SILENCE — осознанный
         # пропуск. Между «внимательными» ответами счётчик усталости
         # съедает несколько реплик подряд без обращения к LLM.
+        #
+        # Интеграция с UI («ЧАСТОТА ОТВЕТОВ АГЕНТА»,
+        # narrator_respond_min_interval_seconds): чем реже пользователь
+        # просит агент отвечать, тем сильнее сдвигается кубик к молчанию
+        # (IGNORE получает бонус +5% на каждые 30 с интервала, потолок
+        # +15% при 120 c+). DEEP-диапазон остаётся 25%.
         glance = False
         if bool(conf.get("attention_gate_enabled", False)):
             fatigue = int(getattr(self, "_streak_fatigue", 0) or 0)
@@ -415,21 +448,30 @@ class GalgameNarratorMixin:
                     f"lines={len(lines)}"
                 )
                 return
+            ignore_bonus = 0.0
+            if min_respond_interval >= 120.0:
+                ignore_bonus = 0.15
+            elif min_respond_interval >= 60.0:
+                ignore_bonus = 0.10
+            elif min_respond_interval >= 30.0:
+                ignore_bonus = 0.05
+            glance_threshold = 0.60 + ignore_bonus
             roll = _narrator_random.random()
             if roll < 0.25:
                 # DEEP (~25%): развернутая реакция разрешена.
                 self._streak_fatigue = _narrator_random.randint(6, 8)
                 attention_decision = "DEEP"
-            elif roll < 0.60:
-                # GLANCE (~35%): короткая реплика (до 10-15 слов).
+            elif roll < glance_threshold:
+                # GLANCE (~35% и меньше при редких ответах): короткая реплика.
                 self._streak_fatigue = _narrator_random.randint(4, 5)
                 attention_decision = "GLANCE"
                 glance = True
             else:
-                # IGNORE / SILENCE (~40%): LLM не вызывается вовсе.
+                # IGNORE / SILENCE (~40%+): LLM не вызывается вовсе.
                 self._streak_fatigue = _narrator_random.randint(2, 3)
                 self._narrator_trace(
                     f"dropped: attention_ignore fatigue_next={self._streak_fatigue} "
+                    f"ignore_bonus={ignore_bonus:g} "
                     f"lines={len(lines)}"
                 )
                 return

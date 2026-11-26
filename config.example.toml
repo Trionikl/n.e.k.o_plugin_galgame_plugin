@@ -35,6 +35,9 @@ dwell_min_seconds = 2.5
 skip_gap_seconds = 2.0
 # Слой 2 (вероятностное внимание): DEEP/GLANCE/IGNORE с паузой усталости.
 attention_gate_enabled = true
+# Изоляция рассказчика: в режиме narrator push scene_delta агенту
+# полностью блокируется — рассказчик выполняет только прямой TTS-дубляж.
+scene_delta_enabled = false
 direct_audio_enabled = false
 tts_model = "gemini-2.5-flash-preview-tts"
 tts_voice = "Leda"
@@ -129,7 +132,7 @@ capture_printwindow_background_fallback = false
 install_manifest_url = ""
 install_target_dir = ""
 install_timeout_seconds = 60
-poll_interval_seconds = 0.5
+poll_interval_seconds = 0.25
 background_poll_interval_seconds = 2.5
 trigger_mode = "interval"
 fast_loop_enabled = true
@@ -164,6 +167,10 @@ known_screen_timeout_seconds = 5.0
 # повторно используем результат прошлого OCR и не вызываем инференс.
 # Экономит CPU/GPU при чтении текста. Отключить: frame_cache_enabled = false.
 frame_cache_enabled = true
+# Полноэкранный захват (Dynamic Region): OCR сканирует весь кадр, а не
+# нижнюю область диалога — детектирует облачка реплик в любой части
+# экрана (3D-игры: Guild Wars 2). Перекрывает профили и zero-click.
+full_frame_enabled = false
 # Zero-Click калибровка: авто-расчёт области диалога при смене окна
 # (нижние ~27% высоты, центральные 90% ширины). Пользовательские
 # сохранённые профили не перезаписываются.

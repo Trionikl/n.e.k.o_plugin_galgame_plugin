@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 
 from .agent_prompt import _context_line_count
+from .trace_log import trace as _trace_log_write
 from .agent_shared import (
     Any,
     asyncio,
@@ -2300,6 +2301,28 @@ class AgentSummaryMixin:
             route_id=route_id,
         )
         capsule_mode = str(shared.get("mode") or "").strip().lower()
+        # Изоляция рассказчика (ТЗ): в режиме narrator push scene_delta
+        # агенту полностью блокируется — рассказчик выполняет только прямой
+        # TTS-дубляж текста игры. Управляется narrator.scene_delta_enabled
+        # (plugin.toml, default false = заблокировано).
+        if capsule_mode == "narrator":
+            cfg = getattr(self, "_context_config", None)
+            if cfg is None:
+                cfg = getattr(self, "_cfg", None)
+            scene_delta_enabled = bool(
+                getattr(cfg, "narrator_scene_delta_enabled", False)
+            )
+            if not scene_delta_enabled:
+                try:
+                    _trace_log_write(
+                        "AGENT",
+                        "scene_delta заблокирован: изоляция рассказчика "
+                        "(narrator_scene_delta_enabled=false)",
+                        {"mode": capsule_mode},
+                    )
+                except Exception:
+                    pass
+                return False
         # narrator: scene_delta — только контекст для LLM-ассистента
         # (ai_behavior="read" = passively ingested на следующий user-turn),
         # без proactive-ответа и без озвучки: озвучивает только наррация.

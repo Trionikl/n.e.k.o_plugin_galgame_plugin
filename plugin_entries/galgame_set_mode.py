@@ -259,6 +259,22 @@ class _GalgameSetModeMixin:
                 self._fast_loop_auto_enabled = False
                 await self._cancel_ocr_fast_loop()
 
+        # Саунд-чек (ТЗ): при включении активного режима — короткая тестовая
+        # фраза в TTS (оценка громкости сразу после включения). Best-effort.
+        if mode in {"companion", "narrator"} and mode != old_mode:
+            agent = getattr(self, "_game_agent", None)
+            play_sound_check = getattr(agent, "play_sound_check_phrase", None)
+            if callable(play_sound_check):
+                phrase = (
+                    "Сопровождение активно"
+                    if mode == "companion"
+                    else "Рассказчик готов"
+                )
+                try:
+                    play_sound_check(phrase)
+                except Exception:
+                    pass
+
         if self._game_agent is not None and not mode_allows_agent_actuation(mode):
             try:
                 agent_payload = await self._game_agent.apply_mode_change(
