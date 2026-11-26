@@ -153,6 +153,31 @@ def _candidate_is_ignored_occluder(user32: Any, candidate: int) -> bool:
     return False
 
 
+def _target_is_foreground_root(user32: Any, hwnd: int) -> bool:
+    """True, если GA_ROOT цели совпадает с GA_ROOT foreground-окна.
+
+    GetForegroundWindow/GetAncestor вызываются без предварительной
+    сигнатурной конфигурации (zero-arg / простые int-аргументы), поэтому
+    безопасны даже в сбойном пути, который сюда привёл: если цель в фокусе,
+    окклюзия невозможна и чекер обязан пропустить кадр, а не ставить его
+    в stalled (fail-closed допустим только для не-foreground цели).
+    """
+    try:
+        get_foreground = getattr(user32, "GetForegroundWindow", None)
+        get_ancestor_fn = getattr(user32, "GetAncestor", None)
+        if get_foreground is None or get_ancestor_fn is None:
+            return False
+        foreground_hwnd = int(get_foreground() or 0)
+        if not foreground_hwnd:
+            return False
+        GA_ROOT_VALUE = 2
+        target_root = int(get_ancestor_fn(hwnd, GA_ROOT_VALUE) or 0)
+        foreground_root = int(get_ancestor_fn(foreground_hwnd, GA_ROOT_VALUE) or 0)
+        return bool(target_root and foreground_root and target_root == foreground_root)
+    except Exception:
+        return False
+
+
 def _win32_capture_region_occluded(
     target: DetectedGameWindow,
     profile: OcrCaptureProfile,
@@ -168,32 +193,19 @@ def _win32_capture_region_occluded(
         if not bool(user32.IsWindow(hwnd)):
             return False
     except Exception:
+        # Fail-closed только вне фокуса: активное окно игры не может быть
+        # перекрыто, сбой конфигурации чекера не должен ставить его в stalled.
+        if _target_is_foreground_root(user32, hwnd):
+            return False
         return True
 
     # Ранний выход по фокусу: если целевое окно (его GA_ROOT) — текущий
     # foreground, DXcam по определению снимает видимый экран и окклюзия
     # невозможна. Чекер полностью пропускается: именно cloaked/системные
     # окна над активным окном игры давали ложные срабатывания окклюзии
-    # и намертво ставили захват в "stalled". Функции берутся из того же
-    # user32, что сконфигурирован выше (в тестах — фейковый), паттерн
-    # GA_ROOT-сравнения — как в
-    # _helpers._require_foreground_screen_capture_target_win32.
-    try:
-        get_foreground = getattr(user32, "GetForegroundWindow", None)
-        get_ancestor_fn = getattr(user32, "GetAncestor", None)
-        if get_foreground is not None and get_ancestor_fn is not None:
-            foreground_hwnd = int(get_foreground() or 0)
-            if foreground_hwnd:
-                GA_ROOT_VALUE = 2
-                target_root = int(get_ancestor_fn(hwnd, GA_ROOT_VALUE) or 0)
-                foreground_root = int(
-                    get_ancestor_fn(foreground_hwnd, GA_ROOT_VALUE) or 0
-                )
-                if target_root and foreground_root and target_root == foreground_root:
-                    return False
-    except Exception:
-        # Не смогли сверить корни — не блокируем чекер (прежнее поведение).
-        pass
+    # и намертво ставили захват в "stalled".
+    if _target_is_foreground_root(user32, hwnd):
+        return False
 
     target_pid = ctypes.wintypes.DWORD()
     try:
@@ -223,6 +235,10 @@ def _win32_capture_region_occluded(
                         return True
             candidate = int(user32.GetWindow(candidate, GW_HWNDPREV) or 0)
         except Exception:
+            # Fail-closed только вне фокуса: в фокусе окклюзия невозможна,
+            # сбой Z-обхода не должен ставить активное окно игры в stalled.
+            if _target_is_foreground_root(user32, hwnd):
+                return False
             return True
     return False
 
