@@ -80,6 +80,16 @@ def _configure_user32_occlusion_signatures(user32: Any) -> None:
             [ctypes.wintypes.HWND, ctypes.c_wchar_p, ctypes.c_int],
             ctypes.c_int,
         ),
+        # Ранний выход чекера окклюзии по фокусу: root целевого окна ==
+        # root текущего foreground => окклюзия невозможна (см.
+        # _win32_capture_region_occluded). Отсутствуют в фейках тестов —
+        # ранний выход просто не срабатывает (прежнее поведение).
+        ("GetForegroundWindow", [], ctypes.wintypes.HWND),
+        (
+            "GetAncestor",
+            [ctypes.wintypes.HWND, ctypes.wintypes.UINT],
+            ctypes.wintypes.HWND,
+        ),
     )
     for name, argtypes, restype in signatures:
         # Отсутствующие функции (например, в фейковом user32 тестов)
@@ -159,6 +169,31 @@ def _win32_capture_region_occluded(
             return False
     except Exception:
         return True
+
+    # Ранний выход по фокусу: если целевое окно (его GA_ROOT) — текущий
+    # foreground, DXcam по определению снимает видимый экран и окклюзия
+    # невозможна. Чекер полностью пропускается: именно cloaked/системные
+    # окна над активным окном игры давали ложные срабатывания окклюзии
+    # и намертво ставили захват в "stalled". Функции берутся из того же
+    # user32, что сконфигурирован выше (в тестах — фейковый), паттерн
+    # GA_ROOT-сравнения — как в
+    # _helpers._require_foreground_screen_capture_target_win32.
+    try:
+        get_foreground = getattr(user32, "GetForegroundWindow", None)
+        get_ancestor_fn = getattr(user32, "GetAncestor", None)
+        if get_foreground is not None and get_ancestor_fn is not None:
+            foreground_hwnd = int(get_foreground() or 0)
+            if foreground_hwnd:
+                GA_ROOT_VALUE = 2
+                target_root = int(get_ancestor_fn(hwnd, GA_ROOT_VALUE) or 0)
+                foreground_root = int(
+                    get_ancestor_fn(foreground_hwnd, GA_ROOT_VALUE) or 0
+                )
+                if target_root and foreground_root and target_root == foreground_root:
+                    return False
+    except Exception:
+        # Не смогли сверить корни — не блокируем чекер (прежнее поведение).
+        pass
 
     target_pid = ctypes.wintypes.DWORD()
     try:
@@ -485,23 +520,25 @@ class Win32CaptureBackend:
         return f"{target.process_name}({target.pid}) {target.title}"
 
     def capture_frame(self, target: DetectedGameWindow, profile: OcrCaptureProfile) -> Any:
-        from ..capture_platform import is_windows  # noqa: PLC0415
-
         errors: list[str] = []
         capture_region_occluded = False
-        pixel_only_selection = self.selection in {
-            _CAPTURE_BACKEND_AUTO,
-            _CAPTURE_BACKEND_DXCAM,
-            _CAPTURE_BACKEND_MSS,
-            _CAPTURE_BACKEND_PYAUTOGUI,
-        }
-        selection_may_fallback_to_pixels = (
-            pixel_only_selection or self.selection == _CAPTURE_BACKEND_PRINTWINDOW
-        )
         target_is_foreground = bool(getattr(target, "is_foreground", False))
-        should_check_occlusion = target_is_foreground and (
-            self.selection == _CAPTURE_BACKEND_SMART
-            or (is_windows() and selection_may_fallback_to_pixels)
+        # TZ (окклюзия DXcam): при активном фокусе целевого окна чекер
+        # окклюзии вызывается только для окклюзия-чувствительных выборок
+        # (smart — рерут в PrintWindow; printwindow — блокировка фолбэка
+        # на пиксельные бэкенды, читающие чужие пиксели). Для не-smart
+        # пиксельных выборок (auto/dxcam/mss/pyautogui) флаг окклюзии был
+        # лишь телеметрией, а ложные срабатывания по cloaked/системным
+        # окнам ставили захват в "stalled" — чекер там больше не
+        # запускается. В smart/printwindow ранний выход по фокусу
+        # (GA_ROOT-сравнение) делает сам чекер — см.
+        # _win32_capture_region_occluded.
+        occlusion_sensitive_selection = self.selection in {
+            _CAPTURE_BACKEND_SMART,
+            _CAPTURE_BACKEND_PRINTWINDOW,
+        }
+        should_check_occlusion = (
+            target_is_foreground and occlusion_sensitive_selection
         )
         if should_check_occlusion:
             try:

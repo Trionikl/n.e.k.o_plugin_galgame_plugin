@@ -119,6 +119,7 @@ def _install_occlusion_fake_api(
     *,
     class_names: dict[int, str] | None = None,
     cloaked_hwnds: set[int] | None = None,
+    foreground_hwnd: int | None = None,
 ) -> SimpleNamespace:
     """Собирает фейковый user32 (+dwmapi) для чекера окклюзии: один
     видимый кандидат над целью, пересекающий регион захвата."""
@@ -133,6 +134,9 @@ def _install_occlusion_fake_api(
             return self._callback(*args)
 
     candidate_hwnd = 202
+    # GA_ROOT-имитация: цель (101) и её foreground-клон считаются одним
+    # корнем, чужой hwnd (999) — другим.
+    root_map = {101: 101, 202: 202, 999: 999}
 
     def _get_window(hwnd: int, _command: int) -> int:
         return candidate_hwnd if int(hwnd) == 101 else 0
@@ -163,6 +167,12 @@ def _install_occlusion_fake_api(
         value_pointer._obj.value = 1 if candidate_hwnd in (cloaked_hwnds or set()) else 0
         return 0
 
+    def _get_foreground() -> int:
+        return int(foreground_hwnd or 0)
+
+    def _get_ancestor(hwnd: int, _flag: int) -> int:
+        return root_map.get(int(hwnd), int(hwnd))
+
     user32 = SimpleNamespace(
         IsWindow=_Win32Function(lambda _hwnd: 1),
         GetWindowThreadProcessId=_Win32Function(_get_pid),
@@ -171,6 +181,8 @@ def _install_occlusion_fake_api(
         IsIconic=_Win32Function(lambda _hwnd: 0),
         GetWindowRect=_Win32Function(_get_rect),
         GetClassNameW=_Win32Function(_get_class_name),
+        GetForegroundWindow=_Win32Function(_get_foreground),
+        GetAncestor=_Win32Function(_get_ancestor),
     )
     windll = SimpleNamespace(
         user32=user32,
@@ -220,6 +232,38 @@ def test_occlusion_checker_counts_real_visible_window_as_occluder(
     _install_occlusion_fake_api(
         monkeypatch,
         class_names={202: "Chrome_WidgetWin_1"},
+    )
+
+    assert (
+        win32_backend._win32_capture_region_occluded(_target(), OcrCaptureProfile())
+    ) is True
+
+
+def test_occlusion_checker_skips_when_target_is_foreground(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """TZ (окклюзия DXcam): окно игры в фокусе => чекер возвращает False
+    немедленно, даже если фейковый кандидат виден над регионом OCR."""
+    _install_occlusion_fake_api(
+        monkeypatch,
+        class_names={202: "Chrome_WidgetWin_1"},
+        foreground_hwnd=101,  # root цели == root foreground
+    )
+
+    assert (
+        win32_backend._win32_capture_region_occluded(_target(), OcrCaptureProfile())
+    ) is False
+
+
+def test_occlusion_checker_still_runs_when_foreground_is_other_app(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Foreground — чужое окно (root не совпадает): ранний выход не
+    срабатывает, чекер работает как раньше (кандидат = окклюзия)."""
+    _install_occlusion_fake_api(
+        monkeypatch,
+        class_names={202: "Chrome_WidgetWin_1"},
+        foreground_hwnd=999,
     )
 
     assert (
@@ -665,8 +709,9 @@ def test_explicit_pixel_backend_returns_occluded_foreground_frame(
     monkeypatch: pytest.MonkeyPatch,
     selection: str,
 ) -> None:
-    """При активном foreground-окне окклюзия региона НЕ отбрасывает кадр:
-    флаг остаётся только телеметрией, кадр возвращается доверенным."""
+    """TZ (окклюзия DXcam): при активном foreground-окне чекер окклюзии
+    для не-smart pixel-выборок НЕ вызывается вовсе — кадр возвращается
+    доверенным без ложных флагов окклюзии (захват больше не "stalled")."""
     class _PixelBackend:
         kind = selection
 
@@ -680,11 +725,17 @@ def test_explicit_pixel_backend_returns_occluded_foreground_frame(
             self.calls += 1
             return "unsafe-frame"
 
+    occlusion_checks: list[bool] = []
+
+    def _occlusion_checker(_target, _profile) -> bool:
+        occlusion_checks.append(True)
+        return True
+
     monkeypatch.setattr(sys, "platform", "win32")
     pixel_backend = _PixelBackend()
     backend = Win32CaptureBackend(
         selection=selection,
-        occlusion_checker=lambda _target, _profile: True,
+        occlusion_checker=_occlusion_checker,
     )
     backend._backends = [pixel_backend]
 
@@ -692,7 +743,9 @@ def test_explicit_pixel_backend_returns_occluded_foreground_frame(
 
     assert frame == "unsafe-frame"
     assert pixel_backend.calls == 1
-    assert backend.last_capture_region_occluded is True
+    # Чекер при фокусе не запускается: ни pre-grab, ни post-grab.
+    assert len(occlusion_checks) == 0
+    assert backend.last_capture_region_occluded is False
     assert backend.last_capture_content_trusted is True
     assert backend.last_capture_untrusted_reason == ""
 
@@ -702,8 +755,9 @@ def test_pixel_backend_returns_frame_that_becomes_occluded(
     monkeypatch: pytest.MonkeyPatch,
     selection: str,
 ) -> None:
-    """Окклюзия, проявившаяся после захвата, не отбрасывает кадр
-    pixel-бэкенда при активном foreground-окне (только телеметрия)."""
+    """TZ (окклюзия DXcam): для не-smart pixel-выборок при активном
+    foreground-окне окклюзия не проверяется ни до, ни после захвата —
+    кадр всегда доверенный, чекер молчит."""
     class _PixelBackend:
         kind = "dxcam" if selection == "auto" else selection
 
@@ -721,7 +775,7 @@ def test_pixel_backend_returns_frame_that_becomes_occluded(
 
     def _occlusion_checker(_target, _profile) -> bool:
         occlusion_checks.append(True)
-        return len(occlusion_checks) == 2
+        return True
 
     monkeypatch.setattr(sys, "platform", "win32")
     pixel_backend = _PixelBackend()
@@ -735,8 +789,8 @@ def test_pixel_backend_returns_frame_that_becomes_occluded(
 
     assert frame == "unsafe-frame"
     assert pixel_backend.calls == 1
-    assert len(occlusion_checks) == 2
-    assert backend.last_capture_region_occluded is True
+    assert len(occlusion_checks) == 0
+    assert backend.last_capture_region_occluded is False
     assert backend.last_capture_content_trusted is True
     assert backend.last_capture_untrusted_reason == ""
 

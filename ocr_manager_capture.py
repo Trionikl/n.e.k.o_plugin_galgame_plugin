@@ -293,6 +293,9 @@ class CaptureMixin:
         if (
             "target_not_foreground_for_screen_capture" in err_str
             or "foreground_changed_during_screen_capture" in err_str
+            # TZ (окклюзия DXcam): зафиксированная окклюзия — тоже штатная
+            # пауза, а не "stalled" (ранее стояла намертво до перезапуска).
+            or "capture_region_occluded_by_other_window" in err_str
         ):
             # ТЗ 3.1: потеря фокуса — штатная пауза, а не сбой. Пишем одну
             # строку при переходе из активного состояния, дальше молчим до
