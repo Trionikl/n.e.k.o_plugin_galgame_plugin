@@ -292,6 +292,12 @@
   display: flex;
   justify-content: center;
 }
+/* TZ 3: панель раскрывается аккордеоном в центральной колонке — прямо
+   под кнопкой, на всю ширину раскладки (не в правой боковой колонке). */
+.m-advanced-central {
+  width: 100%;
+  margin-top: 12px;
+}
 .m-advanced[hidden] {
   display: none;
 }

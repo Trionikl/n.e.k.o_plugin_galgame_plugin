@@ -969,43 +969,9 @@
             </section>
           </div>
 
-          <!-- Правая колонка (30%): инспектор и телеметрия -->
+          <!-- Правая колонка (30%): справка и телеметрия (TZ: только
+               системный мониторинг и контекстная справка) -->
           <div class="m-col-right">
-            <section class="m-card m-advanced" id="mAdvancedSettings" hidden>
-              <h4 class="m-card-title" data-i18n="ui.advanced.settings">Расширенные настройки</h4>
-              <div class="m-advanced-block">
-                <span class="m-advanced-label" data-i18n="ui.install.winocr.lang.label">Язык Windows OCR</span>
-                <div class="m-seg" id="mWinocrLangSwitch" role="radiogroup" aria-label="Язык Windows OCR">
-                  <button class="m-seg-btn" data-lang="ru" type="button" data-i18n="ui.install.winocr.lang.ru">RU</button>
-                  <button class="m-seg-btn" data-lang="en" type="button" data-i18n="ui.install.winocr.lang.en">EN</button>
-                  <button class="m-seg-btn" data-lang="auto" type="button" data-i18n="ui.install.winocr.lang.auto">AUTO</button>
-                </div>
-                <small class="field-note" data-i18n="ui.ocr.winocr_lang_hint_modern">По умолчанию RU — корректно читает кириллицу и латинские имена. AUTO может уйти на EN и начать транслитерировать кириллицу.</small>
-              </div>
-              <div class="m-advanced-block">
-                <span class="m-advanced-label" data-i18n="ui.settings.agent_rate.label">Частота ответов агента</span>
-                <select id="mAgentRateSelect" class="m-select">
-                  <option value="0" data-i18n="ui.settings.agent_rate.every">На каждую реплику</option>
-                  <option value="15" data-i18n="ui.settings.agent_rate.15s">Не чаще раза в 15 сек</option>
-                  <option value="30" data-i18n="ui.settings.agent_rate.30s">Не чаще раза в 30 сек</option>
-                  <option value="60" data-i18n="ui.settings.agent_rate.60s">Не чаще раза в 1 мин</option>
-                  <option value="120" data-i18n="ui.settings.agent_rate.120s">Не чаще раза в 2 мин</option>
-                  <option value="300" data-i18n="ui.settings.agent_rate.300s">Не чаще раза в 5 мин</option>
-                </select>
-                <small class="field-note" data-i18n="ui.settings.agent_rate.note">Как часто агент отвечает на реплики игры. Больше интервал — меньше спама и отставания. Контекст сюжета обновляется всегда.</small>
-              </div>
-              <div class="m-advanced-block">
-                <span class="m-advanced-label" data-i18n="ui.settings.prompt.title">Системный промпт спутницы (Режим Agent)</span>
-                <textarea id="mAgentPromptInput" rows="6" readonly spellcheck="false" data-i18n-aria-label="ui.settings.prompt.aria"></textarea>
-                <div class="m-advanced-actions">
-                  <button id="mAgentPromptEditBtn" class="m-btn" type="button" data-i18n="ui.settings.prompt.edit">✏️ Редактировать</button>
-                  <button id="mAgentPromptSaveBtn" class="m-btn m-btn-primary" type="button" hidden data-i18n="ui.button.save">Сохранить</button>
-                  <button id="mAgentPromptCancelBtn" class="m-btn" type="button" hidden data-i18n="ui.button.cancel">Отмена</button>
-                  <button id="mAgentPromptResetBtn" class="m-btn" type="button" hidden data-i18n="ui.settings.prompt.reset">Сбросить к заводскому</button>
-                </div>
-                <small class="field-note" data-i18n="ui.settings.prompt.note">Изменения применяются к следующему циклу LLM без перезапуска.</small>
-              </div>
-            </section>
             <div id="mInspectorHost" class="m-card m-inspector-host"></div>
             <section class="m-card m-telemetry">
               <h4 class="m-card-title" data-i18n="ui.telemetry.title_modern">Статус системы</h4>
@@ -1020,6 +986,45 @@
         <div class="advanced-toggle-row m-advanced-toggle-row">
           <button id="mAdvancedToggleBtn" class="ghost advanced-toggle-btn" type="button" data-i18n="ui.advanced.settings">Расширенные настройки</button>
         </div>
+
+        <!-- Расширенные настройки (TZ 3): раскрываются аккордеоном
+             непосредственно ПОД кнопкой в центральной колонке, на всю
+             ширину раскладки. Правая колонка — только мониторинг/справка. -->
+        <section class="m-card m-advanced m-advanced-central" id="mAdvancedSettings" hidden>
+          <h4 class="m-card-title" data-i18n="ui.advanced.settings">Расширенные настройки</h4>
+          <div class="m-advanced-block">
+            <span class="m-advanced-label" data-i18n="ui.install.winocr.lang.label">Язык Windows OCR</span>
+            <div class="m-seg" id="mWinocrLangSwitch" role="radiogroup" aria-label="Язык Windows OCR">
+              <button class="m-seg-btn" data-lang="ru" type="button" data-i18n="ui.install.winocr.lang.ru">RU</button>
+              <button class="m-seg-btn" data-lang="en" type="button" data-i18n="ui.install.winocr.lang.en">EN</button>
+              <button class="m-seg-btn" data-lang="auto" type="button" data-i18n="ui.install.winocr.lang.auto">AUTO</button>
+            </div>
+            <small class="field-note" data-i18n="ui.ocr.winocr_lang_hint_modern">По умолчанию RU — корректно читает кириллицу и латинские имена. AUTO может уйти на EN и начать транслитерировать кириллицу.</small>
+          </div>
+          <div class="m-advanced-block">
+            <span class="m-advanced-label" data-i18n="ui.settings.agent_rate.label">Частота ответов агента</span>
+            <select id="mAgentRateSelect" class="m-select">
+              <option value="0" data-i18n="ui.settings.agent_rate.every">На каждую реплику</option>
+              <option value="15" data-i18n="ui.settings.agent_rate.15s">Не чаще раза в 15 сек</option>
+              <option value="30" data-i18n="ui.settings.agent_rate.30s">Не чаще раза в 30 сек</option>
+              <option value="60" data-i18n="ui.settings.agent_rate.60s">Не чаще раза в 1 мин</option>
+              <option value="120" data-i18n="ui.settings.agent_rate.120s">Не чаще раза в 2 мин</option>
+              <option value="300" data-i18n="ui.settings.agent_rate.300s">Не чаще раза в 5 мин</option>
+            </select>
+            <small class="field-note" data-i18n="ui.settings.agent_rate.note">Как часто агент отвечает на реплики игры. Больше интервал — меньше спама и отставания. Контекст сюжета обновляется всегда.</small>
+          </div>
+          <div class="m-advanced-block">
+            <span class="m-advanced-label" data-i18n="ui.settings.prompt.title">Системный промпт спутницы (Режим Agent)</span>
+            <textarea id="mAgentPromptInput" rows="6" readonly spellcheck="false" data-i18n-aria-label="ui.settings.prompt.aria"></textarea>
+            <div class="m-advanced-actions">
+              <button id="mAgentPromptEditBtn" class="m-btn" type="button" data-i18n="ui.settings.prompt.edit">✏️ Редактировать</button>
+              <button id="mAgentPromptSaveBtn" class="m-btn m-btn-primary" type="button" hidden data-i18n="ui.button.save">Сохранить</button>
+              <button id="mAgentPromptCancelBtn" class="m-btn" type="button" hidden data-i18n="ui.button.cancel">Отмена</button>
+              <button id="mAgentPromptResetBtn" class="m-btn" type="button" hidden data-i18n="ui.settings.prompt.reset">Сбросить к заводскому</button>
+            </div>
+            <small class="field-note" data-i18n="ui.settings.prompt.note">Изменения применяются к следующему циклу LLM без перезапуска.</small>
+          </div>
+        </section>
       </div><!-- /modernSplitLayout -->
 
       <aside id="inspectorPanel" class="inspector-panel">
