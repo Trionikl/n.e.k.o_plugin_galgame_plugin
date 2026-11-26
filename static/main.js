@@ -4380,6 +4380,9 @@ const INSPECTOR_DEFAULT = {
 };
 
 const INSPECTOR_DATA = [
+  { selector: '#mOcrEngineSwitch .m-seg-btn[data-engine="rapidocr"], #mOcrEngineSwitch', title: 'OCR Engine: GPU (DirectML)', desc: 'RapidOCR (PP-OCRv4) выполняется на видеокарте через onnxruntime-directml (DmlExecutionProvider) — процессор разгружен от AVX2-инференса. Холодный старт: первые распознавания медленнее, затем стабильно быстро. Рекомендуемый режим, особенно для полноэкранного захвата.', on: 'Детектор и распознавание текста считаются на GPU (AMD Radeon RX 590), CPU почти не нагружается.', off: 'При переключении на CPU (WinOCR) инференс вернётся на процессор.' },
+  { selector: '#mOcrEngineSwitch .m-seg-btn[data-engine="winocr"]', title: 'OCR Engine: CPU (Windows Media OCR)', desc: 'Системный Windows.Media.Ocr: инференс исполняется в ОС на процессоре (AVX2). Не требует загрузки моделей, но грузит CPU и медленнее на полном экране.', on: 'Распознавание идёт на CPU через встроенный Windows OCR (язык задаётся выше, RU/EN/AUTO).', off: 'Рекомендуется вернуться на GPU (DirectML) для скорости.' },
+  { selector: '#mFullFrameToggle, #mFullFrameCheckbox', title: 'Полноэкранный захват (Dynamic Region)', desc: 'OCR сканирует весь кадр, а не только нижнюю область диалога — детектирует парящие облачка реплик над персонажами в любой части экрана (3D-игры: Guild Wars 2 и т.п.). Дедупликация и стабилизация работают по тексту, поэтому динамичный 3D-фон не мешает.', on: 'Каждый цикл OCR обрабатывает полный кадр (на GPU — быстро); облачка реплик ловятся везде.', off: 'OCR читает только выбранную область диалога (быстрее и меньше шума в 2D-новеллах).' },
   { selector: '#modeSwitch .mode-btn[data-mode="narrator"], #mModeSwitch .m-seg-btn[data-mode="narrator"], #modeSelect option[value="narrator"]', title: 'Режим «Рассказчик»', desc: 'Озвучивает и пересказывает новые реплики в реальном времени.', on: 'Агент озвучивает новые реплики сцены через выбранный TTS-конвейер.', off: 'Переключите режим, чтобы изменить поведение.', onLabel: 'Активность в режиме:', offLabel: 'При переключении режима:' },
   { selector: '#modeSwitch .mode-btn[data-mode="companion"], #mModeSwitch .m-seg-btn[data-mode="companion"], #modeSelect option[value="companion"]', title: 'Режим «Компаньон»', desc: 'Эмоционально сопровождает чтение новеллы и комментирует происходящее.', on: 'Агент дает контекстные комментарии и реплики-реакции на сюжет.', off: 'Компаньонские реплики перестают отправляться.', onLabel: 'Активность в режиме:', offLabel: 'При переключении режима:' },
   { selector: '#modeSwitch .mode-btn[data-mode="silent"], #mModeSwitch .m-seg-btn[data-mode="silent"], #modeSelect option[value="silent"]', title: 'Тихий режим', desc: 'Фоновый мониторинг без активных голосовых подсказок и уведомлений.', on: 'Агент работает в фоновом режиме: распознает текст через OCR, логирует реплики и отслеживает состояние сцены, но не озвучивает их и не выдает подсказок.', off: 'При переключении на другой режим возобновляются активные подсказки и озвучка.', onLabel: 'Поведение агента:', offLabel: 'При переключении режима:' },
@@ -4633,10 +4636,14 @@ function applyModeVisibility(mode) {
 function derivePlaybackFromStatus(status = {}) {
   const mode = String(status.mode || '');
   const pipeline = normalizeTtsPipeline(status.tts_output_pipeline || 'agent');
-  const capture = status.capture_enabled !== false;
+  const hasCaptureFlag = Object.prototype.hasOwnProperty.call(status, 'capture_enabled');
+  const capture = hasCaptureFlag ? status.capture_enabled !== false : true;
   if (mode === 'companion' && pipeline === 'agent' && capture) return 'companion';
   if (mode === 'narrator' && pipeline === 'direct' && capture) return 'narrator';
-  if (mode === 'silent' && pipeline === 'off' && !capture) return 'off';
+  // «Выключить» (ТЗ: фикс подсветки): mode silent + pipeline off. Флаг
+  // capture_enabled может отсутствовать в старых снапшотах — не требуем
+  // его жёстко, иначе кнопка никогда не подсвечивается.
+  if (mode === 'silent' && pipeline === 'off' && (!hasCaptureFlag || !capture)) return 'off';
   // Промежуточное состояние (комбинация не из трёх пресетов): подсветку
   // не показываем, но кнопки остаются активными.
   return '';
@@ -4655,6 +4662,27 @@ function updatePlaybackSwitchControl(playback, { ready = true } = {}) {
     btn.disabled = !ready;
     btn.setAttribute('aria-disabled', ready ? 'false' : 'true');
   });
+}
+
+// ---- Пульт 70/30: тумблер OCR Engine (GPU DirectML / CPU WinOCR) + full-frame ----
+// Расположение статуса: status.ocr_backend_selection ('auto'|'rapidocr'|'winocr')
+// и status.ocr_full_frame_enabled. auto подсвечиваем как рекомендуемый GPU.
+function updateOcrEngineSwitchControl(status = {}) {
+  const wrap = document.getElementById('mOcrEngineSwitch');
+  if (!wrap) {
+    return;
+  }
+  const selection = String(status.ocr_backend_selection || 'auto');
+  const engine = selection === 'winocr' ? 'winocr' : 'rapidocr';
+  wrap.dataset.active = engine;
+  wrap.dataset.ready = 'true';
+  wrap.querySelectorAll('.m-seg-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.engine === engine);
+  });
+  const fullFrame = document.getElementById('mFullFrameCheckbox');
+  if (fullFrame && document.activeElement !== fullFrame) {
+    fullFrame.checked = Boolean(status.ocr_full_frame_enabled);
+  }
 }
 
 function updateModeSwitchControl(currentMode, { ready = true } = {}) {
@@ -4765,6 +4793,7 @@ function renderStatus(status) {
   updateModeSwitchControl(currentMode);
   updateTtsPipelineSwitchControl(normalizeTtsPipeline(status.tts_output_pipeline || selectedTtsPipeline || 'agent'));
   updatePlaybackSwitchControl(derivePlaybackFromStatus(status));
+  updateOcrEngineSwitchControl(status);
   const currentSpeed = status.advance_speed || 'medium';
   document.querySelectorAll('#speedSwitch .speed-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.speed === currentSpeed);
@@ -9759,21 +9788,32 @@ document.querySelectorAll('#modeSwitch .mode-btn, #mModeSwitch .m-seg-btn').forE
 });
 
 // Пульт 70/30: композитные кнопки режима (Сопровождение / Рассказчик / Выключить).
+// Optimistic UI (ТЗ): подсветка ставится мгновенно по первому клику,
+// на время RPC — класс is-loading (спиннер); при ошибке подсветка
+// откатывается к прежнему состоянию из статуса.
 document.querySelectorAll('#mPlaybackSwitch .m-seg-btn').forEach((btn) => {
   btn.addEventListener('click', async () => {
     const playback = btn.dataset.playback;
     if (!playback) {
       return;
     }
+    const wrap = document.getElementById('mPlaybackSwitch');
+    const prevPlayback = wrap ? String(wrap.dataset.active || '') : '';
+    const prevReady = wrap ? wrap.dataset.ready !== 'false' : true;
+    updatePlaybackSwitchControl(playback, { ready: true });
+    btn.classList.add('is-loading');
     try {
       await callPlugin('galgame_set_playback_mode', { playback });
       setFlash(
         uiTf('ui.flash.playback_set', 'Режим: {playback}', { playback }),
         'success',
       );
-      await refreshAll({ preserveFlash: true, forceInsights: true });
     } catch (error) {
       setFlash(error instanceof Error ? error.message : String(error), 'error');
+      updatePlaybackSwitchControl(prevPlayback, { ready: prevReady });
+    } finally {
+      btn.classList.remove('is-loading');
+      await refreshAll({ preserveFlash: true, forceInsights: true });
     }
   });
 });
@@ -9787,6 +9827,70 @@ document.querySelectorAll('#mWinocrLangSwitch .m-seg-btn').forEach((btn) => {
     }
   });
 });
+
+// Пульт 70/30 (ТЗ): тумблер OCR Engine — GPU (DirectML, RapidOCR) / CPU (WinOCR).
+// Оптимистичная подсветка + спиннер на время RPC; состояние подтверждается
+// refreshAll'ом (updateOcrEngineSwitchControl по status.ocr_backend_selection).
+document.querySelectorAll('#mOcrEngineSwitch .m-seg-btn').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const engine = String(btn.dataset.engine || '');
+    if (!engine) {
+      return;
+    }
+    const wrap = document.getElementById('mOcrEngineSwitch');
+    const prevEngine = wrap ? String(wrap.dataset.active || '') : '';
+    if (wrap) {
+      wrap.dataset.active = engine;
+      wrap.querySelectorAll('.m-seg-btn').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+    }
+    btn.classList.add('is-loading');
+    try {
+      await callPlugin('galgame_set_ocr_backend', { backend_selection: engine });
+      setFlash(
+        uiTf('ui.flash.ocr_engine_set', 'OCR Engine: {engine}', {
+          engine: engine === 'winocr' ? 'CPU (Windows Media OCR)' : 'GPU (DirectML, RapidOCR)',
+        }),
+        'success',
+      );
+    } catch (error) {
+      setFlash(error instanceof Error ? error.message : String(error), 'error');
+      if (wrap && prevEngine) {
+        wrap.dataset.active = prevEngine;
+        wrap.querySelectorAll('.m-seg-btn').forEach((b) => {
+          b.classList.toggle('active', b.dataset.engine === prevEngine);
+        });
+      }
+    } finally {
+      btn.classList.remove('is-loading');
+      await refreshAll({ preserveFlash: true });
+    }
+  });
+});
+
+// Пульт 70/30 (ТЗ): полноэкранный захват (Dynamic Region) — облачка реплик
+// в любой части экрана (3D-игры). Чекбокс с откатом при ошибке RPC.
+const mFullFrameCheckbox = document.getElementById('mFullFrameCheckbox');
+if (mFullFrameCheckbox) {
+  mFullFrameCheckbox.addEventListener('change', async (event) => {
+    const enabled = Boolean(event.target.checked);
+    try {
+      await callPlugin('galgame_set_ocr_backend', { full_frame_enabled: enabled });
+      setFlash(
+        uiTf('ui.flash.full_frame_set', 'Полноэкранный захват: {state}', {
+          state: enabled ? 'вкл' : 'выкл',
+        }),
+        'success',
+      );
+    } catch (error) {
+      setFlash(error instanceof Error ? error.message : String(error), 'error');
+      event.target.checked = !enabled;
+    } finally {
+      await refreshAll({ preserveFlash: true });
+    }
+  });
+}
 
 // Пульт 70/30: частота ответов агента (минимальный интервал между ответами).
 const mAgentRateSelect = document.getElementById('mAgentRateSelect');

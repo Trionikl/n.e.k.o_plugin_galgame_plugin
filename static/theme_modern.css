@@ -225,6 +225,16 @@
   min-width: 0;
 }
 
+/* Sticky правой колонки (ТЗ): «Справка элемента» и «СТАТУС СИСТЕМЫ»
+   остаются перед глазами при вертикальной прокрутке страницы.
+   align-self обязателен: иначе grid растягивает колонку на всю высоту
+   ряда и sticky не работает. */
+.m-col-right {
+  position: sticky;
+  top: 1rem;
+  align-self: start;
+}
+
 /* ==========================================================================
    Карточки
    ========================================================================== */
@@ -284,6 +294,29 @@
 .m-seg-btn[aria-disabled="true"] {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+/* Optimistic UI (ТЗ): спиннер на кнопке, пока RPC в полёте. */
+.m-seg-btn.is-loading {
+  pointer-events: none;
+  opacity: 0.75;
+}
+.m-seg-btn.is-loading::after {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-left: 6px;
+  vertical-align: -1px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: m-seg-btn-spin 0.7s linear infinite;
+}
+@keyframes m-seg-btn-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* ---- Расширенные настройки (пульт 70/30) ---- */

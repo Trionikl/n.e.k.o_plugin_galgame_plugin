@@ -993,6 +993,18 @@
         <section class="m-card m-advanced m-advanced-central" id="mAdvancedSettings" hidden>
           <h4 class="m-card-title" data-i18n="ui.advanced.settings">Расширенные настройки</h4>
           <div class="m-advanced-block">
+            <span class="m-advanced-label" data-i18n="ui.ocr.engine.label">OCR Engine</span>
+            <div class="m-seg" id="mOcrEngineSwitch" role="radiogroup" aria-label="OCR Engine">
+              <button class="m-seg-btn" data-engine="rapidocr" type="button" data-i18n="ui.ocr.engine.gpu">GPU (DirectML)</button>
+              <button class="m-seg-btn" data-engine="winocr" type="button" data-i18n="ui.ocr.engine.cpu">CPU (WinOCR)</button>
+            </div>
+            <label class="rapidocr-auto-detect-toggle" id="mFullFrameToggle" for="mFullFrameCheckbox" title="Полноэкранный захват (Dynamic Region)">
+              <input type="checkbox" id="mFullFrameCheckbox" />
+              <span data-i18n="ui.ocr.full_frame.label">Полноэкранный захват (облачка реплик)</span>
+            </label>
+            <small class="field-note" data-i18n="ui.ocr.engine.note">GPU (DirectML) — RapidOCR PP-OCRv4 на видеокарте (AMD Radeon RX 590): холодный старт, полноэкранный захват, CPU разгружен. CPU (WinOCR) — системный Windows Media OCR на процессоре (AVX2).</small>
+          </div>
+          <div class="m-advanced-block">
             <span class="m-advanced-label" data-i18n="ui.install.winocr.lang.label">Язык Windows OCR</span>
             <div class="m-seg" id="mWinocrLangSwitch" role="radiogroup" aria-label="Язык Windows OCR">
               <button class="m-seg-btn" data-lang="ru" type="button" data-i18n="ui.install.winocr.lang.ru">RU</button>
