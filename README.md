@@ -1,119 +1,185 @@
-# Galgame游玩助手
+# Помощник для Galgame (galgame_plugin)
 
-让猫娘陪伴你一起玩galgame
+Плагин-компаньон визуальных новелл (Galgame) для экосистемы **Project N.E.K.O.**
+Он выполняет экранный захват, распознаёт текст диалогов (OCR) в реальном времени
+и передаёт контекст компаньону: плагин зачитывает реплики голосом (рассказчик),
+комментирует происходящее от лица персонажа и подсказывает с выбором вариантов.
 
-## Development
+Поддерживаемые типы отслеживания текста:
 
-This standalone repository is the source of truth for the plugin. Until the
-v1.0.1 market package is accepted, keep the built-in N.E.K.O copy read-only.
-Removing that copy is a separate change in the N.E.K.O source tree.
+- **OCR по захвату экрана** — для большинства игр и движков;
+- **Memory Reader (Textractor)** — фолбэк для игр, где скриншот чёрный или OCR
+  не справляется (тяжёлые DirectX-игры, движки Unity/Kirikiri/RenPy).
+
+---
+
+## Цели форка
+
+Этот репозиторий — оптимизированный форк плагина, доработанный под задачи
+владельца:
+
+1. **Полноценная поддержка кириллицы (русского языка)** без искажений:
+   язык системного Windows Media OCR `winocr_lang = "ru"`, авто-определение
+   языка для RapidOCR (`auto_detect_lang`).
+2. **Ускорение работы (low latency) и разгрузка CPU** — включение DirectML /
+   GPU-инференса для видеокарт **AMD Radeon**.
+3. **Устранение ложных срабатываний классификатора экранов** — ошибочное
+   определение диалоговых артов как `title_stage`.
+4. **Исправление багов сериализации RPC / MessagePack** (строгие типы данных
+   в ответах RPC-методов).
+
+---
+
+## Возможности
+
+- **Захват кадра** с несколькими бэкендами: `MSS`, `PrintWindow`, `DXcam`,
+  `PyAutoGUI`. Включён **строгий режим DXcam** (`strict_dxcam = true`): цепочка
+  захвата содержит только DXcam без автоматического фолбэка на GDI-бэкенды —
+  при сбое или потере фокуса происходит тихая пауза, а при возврате окна захват
+  возобновляется тем же DXCam.
+- **OCR-движки**: RapidOCR (ONNX, `PP-OCRv4`, авто-выбор языковой модели) и
+  системный Windows Media OCR (`winocr_lang`). Есть фильтр повторных кадров
+  (`frame_cache_enabled`), который экономит CPU/GPU при чтении статичного текста.
+- **Экранное осознавание (screen awareness)**: CNN-классификатор типов экрана
+  (`models/vision/screen_classifier`), multi-region OCR, Zero-Click калибровка
+  области диалога при смене окна без ручной настройки.
+- **Режимы работы**: `narrator` (рассказчик, по умолчанию), `companion`
+  (сопровождение от лица персонажа), `choice_advisor` (подсказки по выборам),
+  `silent` (только запись без вывода).
+- **Озвучка (TTS)**: пайплайн `agent` (модель Gemini TTS) или `direct` (прямой
+  TTS через ядро N.E.K.O, `POST /api/game/{tts_game_type}/speak`, порт main-
+  сервера по умолчанию `48911`).
+- **UI в плагине** с локализацией интерфейса (по умолчанию — русский).
+
+---
+
+## Требования и установка
+
+- Python `>= 3.11`.
+- Рантайм-зависимости (`pyproject.toml`): `pillow`, `numpy` и `winocr`
+  (только для Windows).
+
+Плагин устанавливается через рынок плагинов N.E.K.O. Для локальной разработки
+папка репозитория подключается в рантайм через Windows Junction:
 
 ```text
-n.e.k.o_plugin_galgame_plugin
+%LOCALAPPDATA%\N.E.K.O\.neko-plugin-installations\plugins\galgame_plugin  ->  F:\PR\galgame_plugin
 ```
 
-本独立仓库是插件源码的唯一来源。在 v1.0.1 市场包验收完成前，请保持 N.E.K.O
-源码树中的内置副本只读。移除该副本是 N.E.K.O 源码树中的独立改动。
+Правки файлов в репозитории мгновенно видны N.E.K.O после перезапуска плагина
+в веб-панели.
 
-```text
-n.e.k.o_plugin_galgame_plugin
+Входная точка плагина (объявлена в `plugin.toml`):
+
+```toml
+[plugin]
+id = "galgame_plugin"
+version = "1.1.0"
+entry = "plugin.plugins.galgame_plugin.plugin_core:GalgamePlugin"
 ```
 
-この独立リポジトリをプラグインの唯一のソースとして使用します。v1.0.1 のマーケット
-パッケージが承認されるまで、N.E.K.O の組み込み版は読み取り専用のままにしてください。
-削除は N.E.K.O 側で行う別個の変更です。
+---
 
-```text
-n.e.k.o_plugin_galgame_plugin
-```
+## Архитектура
 
-When publishing to the plugin market, use this GitHub repository name:
+| Путь | Назначение |
+| --- | --- |
+| `plugin_entries/` | RPC-методы (декоратор `@plugin_entry`), вызываемые из веб-панели и ядра N.E.K.O: статус, история, захват OCR, режимы, настройки. |
+| `ocr_capture_backends/` | Бэкенды захвата кадра (MSS, PrintWindow, DXcam, PyAutoGUI). |
+| `context_builder/` / `service/` | Стейт-машина диалогов, валидация реплик, дедупликация, дебаунс, экранные правила. |
+| `core/` | Ядро: vision-классификатор экранов, предобработка кадров. |
+| `models/` | Схемы/санитайзеры данных, конфигурация, ключи store, модели сессий. |
+| `training/` | Обучение и валидация OCR screen-awareness модели (опционально, требует PyTorch). |
+| `surfaces/` | UI-поверхности плагина, включая быстрый старт `quickstart.tsx`. |
+| `i18n/` | Файлы локализации интерфейса (по умолчанию `ru`). |
+| `static/galgame_trace.log` | Лог трассировки плагина. |
+| `data/` , `character_data/` | Хранилища данных и профилей персонажей (примеры на сенрэн-банку). |
 
-发布到插件市场时，请使用以下 GitHub 仓库名：
+---
 
-プラグインマーケットへ公開する際は、次の GitHub リポジトリ名を使用してください：
+## Основные настройки
 
-```text
-n.e.k.o_plugin_galgame_plugin
-```
+Конфигурация плагина задаётся в `plugin.toml` (и повторяется примером
+в `config.example.toml`).
 
-From this plugin repository root:
+| Секция | Ключевые параметры |
+| --- | --- |
+| `[galgame]` | Режим по умолчанию (`default_mode = "narrator"`), интервалы опроса, лимиты истории, TTS-пайплайн. |
+| `[narrator]` | Лимиты пуша (`max_lines_per_push`, `max_chars`), таймауты, модель и голос TTS (`tts_model`, `tts_voice`), ключ API из окружения (`tts_api_key_env`). |
+| `[llm]` | Таймауты вызовов, кэши (`llm_*_cache_ttl_seconds`), лимиты токенов и контекста, настройки vision. |
+| `[vision]` | CNN-классификатор экранов: путь к модели, `device`, `cnn_skip_ocr_threshold`. |
+| `[memory_reader]` | Textractor: установка, авто-детект, интервал опроса, hook-коды движков. |
+| `[ocr_reader]` | Бэкенды захвата, `strict_dxcam`, языки OCR (`winocr_lang = "ru"`), Zero-Click калибровка, frame-кэш, экранное осознавание. |
+| `[rapidocr]` | `engine_type = "onnxruntime"`, `lang_type`, `model_type`, `ocr_version = "PP-OCRv4"`, `auto_detect_lang`. |
+
+Подробный пошаговый гайд по настройке OCR, окна и режимов — в
+[`docs/quickstart.md`](docs/quickstart.md).
+
+---
+
+## Разработка и тесты
 
 ```bash
 uv run pytest
 uvx ruff==0.12.4 check --ignore-noqa --config ruff.toml .
 ```
 
-`uv run pytest` is the standard standalone test command. It uses the Python
-version and development dependencies declared by this repository; do not invoke
-a `pytest` executable inherited from PATH. PyTorch-dependent ONNX export tests
-are optional training checks and are skipped when PyTorch is not installed.
+`uv run pytest` — стандартная команда тестирования независимого репозитория.
+Она использует версию Python и dev-зависимости, объявленные этим репозиторием;
+не вызывайте исполняемый файл `pytest` из PATH. Тесты ONNX-экспорта, зависящие
+от PyTorch, — опциональные проверки обучения и пропускаются, если PyTorch
+не установлен.
 
-The built-in-to-market test migration ledger is maintained in
-[`docs/test-migration-status.md`](docs/test-migration-status.md). Unresolved
-plugin-owned entries in that ledger block the v1.0.1 market release even when
-the current standalone suite is green.
+Реестр миграции тестов «встроенная версия → версия рынка» поддерживается в
+[`docs/test-migration-status.md`](docs/test-migration-status.md). Даже если текущий
+независимый набор тестов зелёный, нерешённые plugin-owned записи этого реестра
+блокируют релиз плагина на рынке.
 
-`uv run pytest` 是独立仓库的标准测试命令，会使用本仓库声明的 Python 版本与
-开发依赖；不要直接调用 PATH 中继承的 `pytest`。依赖 PyTorch 的 ONNX 导出测试
-属于可选训练检查，未安装 PyTorch 时会跳过。
-
-内置版到市场版的测试迁移清单维护在
-[`docs/test-migration-status.md`](docs/test-migration-status.md)。即使当前独立
-测试全绿，清单中未解决的插件自有项目仍会阻止 v1.0.1 发布。
-
-From the N.E.K.O repository root / 在 N.E.K.O 仓库根目录中 / N.E.K.O リポジトリのルートで：
+### Проверка пакета из рантайма N.E.K.O
 
 ```bash
-uv run neko-plugin check /path/to/n.e.k.o_plugin_galgame_plugin
-uv run neko-plugin check -r /path/to/n.e.k.o_plugin_galgame_plugin
+# из корня репозитория N.E.K.O
+uv run neko-plugin check /путь/к/n.e.k.o_plugin_galgame_plugin
+uv run neko-plugin check -r /путь/к/n.e.k.o_plugin_galgame_plugin
 ```
 
-Python runtime dependencies are declared in `pyproject.toml` and synced into
-`vendor/` for packaging. The generated `vendor/` directory is not committed;
-local builds and CI recreate it before release checks.
+Зависимости рантайма объявлены в `pyproject.toml` и при упаковке синхронизируются
+в `vendor/`. Сгенерированный каталог `vendor/` не коммитится: локальные сборки
+и CI создают его заново перед проверкой релиза.
 
-Python 运行时依赖声明在 `pyproject.toml` 中，并在打包时同步到 `vendor/`。
-生成的 `vendor/` 不提交；本地构建和 CI 会在发布检查前重新生成它。
+---
 
-Python ランタイム依存関係は `pyproject.toml` に宣言し、パッケージ化時に
-`vendor/` へ同期します。生成された `vendor/` はコミットせず、ローカルビルドと
-CI が公開前チェックで再生成します。
+## Публикация релиза
 
-## Market release / Market 发布 / Market 公開
-
-Publish the version declared in `plugin.toml`. By default this pushes the Git
-tag, waits for the standard GitHub Release, and notifies the plugin market.
-
-发布 `plugin.toml` 中声明的版本。默认会推送 Git tag、等待标准 GitHub
-Release，然后通知插件市场。
-
-`plugin.toml` で宣言されたバージョンを公開します。既定では Git tag を
-push し、標準 GitHub Release を待ってからプラグインマーケットへ通知します。
+Публикуется версия, объявленная в `plugin.toml` (сейчас `1.1.0`). По умолчанию
+команда пушит Git-тег, ждёт стандартный GitHub Release и уведомляет рынок
+плагинов:
 
 ```bash
 uv run neko-plugin publish galgame_plugin
 ```
 
-To run only one half explicitly / 如需仅执行一部分 / 一方のみを実行する場合:
+Чтобы выполнить только одну часть явно:
 
 ```bash
 uv run neko-plugin publish github galgame_plugin
 uv run neko-plugin publish market https://github.com/owner/repo/releases/tag/v1.0.0
 ```
 
-The generated `.github/workflows/release.yml` builds and uploads
-`galgame_plugin.neko-plugin`. The market independently verifies that Release
-before publishing it.
+Сгенерированный `.github/workflows/release.yml` собирает и загружает пакет
+`galgame_plugin.neko-plugin`. Рынок независимо проверяет этот Release перед
+публикацией.
 
-生成的 `.github/workflows/release.yml` 会构建并上传插件包；Market 会独立验证
-该 Release 后再发布。
+---
 
-生成された `.github/workflows/release.yml` がプラグインパッケージをビルドして
-アップロードし、Market はその Release を独立検証してから公開します。
+## Правила для контрибьюторов
 
-## Entry
-
-```toml
-entry = "plugin.plugins.galgame_plugin.plugin_core:GalgamePlugin"
-```
+- Названия и описания коммитов — строго на русском языке.
+- После каждой правки выполняется проверка синтаксиса (например,
+  `python -m py_compile <файл>`); при успехе делается локальный коммит.
+- Ответы RPC-методов обязаны быть MessagePack-совместимыми типами
+  (`dict`, `list`, `str`, `int`, `float`, `bool`, `None`); запрещено возвращать
+  сырые `pathlib.Path`, `set`, `tuple`, `datetime` или объекты исключений.
+- Текстовые файлы открываются строго с `encoding="utf-8"`.
+- Автоматический `git push` запрещён: команду на отправку в удалённый
+  репозиторий отдаёт владелец вручную.
