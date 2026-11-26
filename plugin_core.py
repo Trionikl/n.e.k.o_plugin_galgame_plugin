@@ -119,6 +119,7 @@ from .models import (
     STORE_READING_RESEND_INTERVAL_SECONDS,
     STORE_READER_MODE,
     STORE_SESSION_ID,
+    STORE_NARRATOR_RESPOND_MIN_INTERVAL_SECONDS,
     STORE_TRACE_LOGGING_ENABLED,
     STORE_TTS_OUTPUT_PIPELINE,
     TTS_OUTPUT_PIPELINES,
@@ -191,6 +192,7 @@ from .plugin_entries.galgame_set_llm_routing import _GalgameSetLlmRoutingMixin
 from .plugin_entries.galgame_set_llm_vision import _GalgameSetLlmVisionMixin
 from .plugin_entries.galgame_set_memory_reader_target import _GalgameSetMemoryReaderTargetMixin
 from .plugin_entries.galgame_set_mode import _GalgameSetModeMixin
+from .plugin_entries.galgame_set_narrator_settings import _GalgameSetNarratorSettingsMixin
 from .plugin_entries.galgame_set_ocr_backend import _GalgameSetOcrBackendMixin
 from .plugin_entries.galgame_set_ocr_capture_enabled import _GalgameSetOcrCaptureEnabledMixin
 from .plugin_entries.galgame_set_ocr_capture_profile import _GalgameSetOcrCaptureProfileMixin
@@ -343,6 +345,7 @@ class GalgamePlugin(
     _GalgameSetOcrCaptureEnabledMixin,
     _GalgameSetMemoryReaderTargetMixin,
     _GalgameSetModeMixin,
+    _GalgameSetNarratorSettingsMixin,
     _GalgameSetOcrBackendMixin,
     _GalgameSetOcrCaptureProfileMixin,
     _GalgameSetOcrScreenTemplatesMixin,
@@ -3036,6 +3039,15 @@ class GalgamePlugin(
         if value is not None:
             self._cfg.smart_reading.reading_edge_tts_first_chunk_timeout_seconds = value
 
+        value = overrides.get(STORE_NARRATOR_RESPOND_MIN_INTERVAL_SECONDS)
+        if value is not None:
+            try:
+                self._cfg.narrator.narrator_respond_min_interval_seconds = max(
+                    0.0, float(value)
+                )
+            except (TypeError, ValueError):
+                pass
+
         value = overrides.get(STORE_LLM_SLOT1_PROVIDER)
         if value is not None:
             self._cfg.llm_routing.llm_slot1_provider = value
@@ -3537,8 +3549,56 @@ class GalgamePlugin(
                     },
                 )
             except Exception as exc:
-                _log_plugin_noncritical(self.logger, "warning", "galgame restore last ocr window target failed: {}", exc)
+                # Игра ещё не запущена (или окно не найдено) — НЕ теряем выбор
+                # пользователя: менеджер уже получил store-таргет строкой выше
+                # (update_window_target на ~3504), а rebind по сигнатуре
+                # (matches_signature: process_name + normalized_title) в
+                # _select_target_window подхватит окно, как только игра
+                # запустится. Подтверждаем это в trace-логе.
+                stored_target = json_copy(self._state.ocr_window_target)
+                stored_is_manual = (
+                    isinstance(stored_target, dict)
+                    and str(stored_target.get("mode") or "") == "manual"
+                    and bool(
+                        str(stored_target.get("process_name") or "").strip()
+                        or str(stored_target.get("normalized_title") or "").strip()
+                    )
+                )
+                if stored_is_manual:
+                    try:
+                        self._ocr_reader_manager.update_window_target(stored_target)
+                    except Exception:
+                        pass
+                    try:
+                        _trace_log_write(
+                            "TARGET",
+                            f"Ручной таргет восстановлен из стора (окно ещё не "
+                            f"найдено, ждём запуск игры): "
+                            f"{stored_target.get('process_name', '?')}",
+                            {
+                                "process_name": str(stored_target.get("process_name") or ""),
+                                "window_key": str(stored_target.get("window_key") or ""),
+                                "mode": str(stored_target.get("mode") or ""),
+                                "reason": f"{type(exc).__name__}: {exc}"[:200],
+                            },
+                        )
+                    except Exception:
+                        pass
+                else:
+                    _log_plugin_noncritical(self.logger, "warning", "galgame restore last ocr window target failed: {}", exc)
 
+        if capture_enabled is False:
+            # Захват был выключен кнопкой «Выключить» до рестарта — фиксируем
+            # в trace, чтобы состояние пульта было видно после перезапуска.
+            try:
+                _trace_log_write(
+                    "TARGET",
+                    "Захват выключен сохранённым выбором (кнопка «Выключить»); "
+                    "включится кнопками пульта",
+                    {},
+                )
+            except Exception:
+                pass
         if capture_enabled:
             self._start_ocr_fast_loop()
             self._start_background_bridge_poll()

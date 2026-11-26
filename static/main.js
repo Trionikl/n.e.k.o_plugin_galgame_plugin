@@ -8989,6 +8989,16 @@ function syncAdvancedSettingsFromStatus(status = {}) {
     const el = document.getElementById(id);
     if (el && Number.isFinite(Number(value)) && value != null) el.value = String(value);
   });
+  // Частота ответов агента (пульт 70/30)
+  const narratorStatus = status.narrator || {};
+  const agentRate = Number(narratorStatus.respond_min_interval_seconds || 0);
+  const agentRateSelect = document.getElementById('mAgentRateSelect');
+  if (agentRateSelect && Number.isFinite(agentRate)) {
+    const known = Array.from(agentRateSelect.options).some(
+      (option) => Number(option.value) === agentRate,
+    );
+    agentRateSelect.value = String(known ? agentRate : 0);
+  }
   // LLM-роутинг
   const routing = status.llm_routing || {};
   const slot1 = routing.slot1 || {};
@@ -9777,6 +9787,28 @@ document.querySelectorAll('#mWinocrLangSwitch .m-seg-btn').forEach((btn) => {
     }
   });
 });
+
+// Пульт 70/30: частота ответов агента (минимальный интервал между ответами).
+const mAgentRateSelect = document.getElementById('mAgentRateSelect');
+if (mAgentRateSelect) {
+  mAgentRateSelect.addEventListener('change', async (event) => {
+    const seconds = Number(event.target.value || 0);
+    try {
+      await callPlugin('galgame_set_narrator_settings', { min_interval_seconds: seconds });
+      setFlash(
+        uiTf(
+          'ui.flash.agent_rate_set',
+          'Частота ответов: {sec}',
+          { sec: seconds > 0 ? `${seconds} с` : 'каждая реплика' },
+        ),
+        'success',
+      );
+      await refreshAll({ preserveFlash: true });
+    } catch (error) {
+      setFlash(error instanceof Error ? error.message : String(error), 'error');
+    }
+  });
+}
 
 document.querySelectorAll('#speedSwitch .speed-btn').forEach((btn) => {
   btn.addEventListener('click', () => {

@@ -35,6 +35,7 @@ from .models import (
     STORE_READING_LLM_TIMEOUT_SECONDS,
     STORE_READING_RESEND_INTERVAL_SECONDS,
     STORE_READER_MODE,
+    STORE_NARRATOR_RESPOND_MIN_INTERVAL_SECONDS,
     STORE_TTS_OUTPUT_PIPELINE,
     STORE_WINOCR_LANG,
     json_copy,
@@ -199,6 +200,16 @@ class GalgamePluginConfigService:
                 STORE_READING_EDGE_TTS_FIRST_CHUNK_TIMEOUT_SECONDS,
                 max(0.0, float(edge_tts_first_chunk_timeout_seconds)),
             )
+
+    def persist_narrator_respond_interval(
+        self,
+        *,
+        min_interval_seconds: float,
+    ) -> None:
+        self._plugin._persist.persist_config_override(
+            STORE_NARRATOR_RESPOND_MIN_INTERVAL_SECONDS,
+            max(0.0, float(min_interval_seconds)),
+        )
 
     def persist_llm_routing(
         self,

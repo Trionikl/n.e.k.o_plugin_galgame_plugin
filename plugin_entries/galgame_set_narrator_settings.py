@@ -1,0 +1,98 @@
+"""Настройка частоты ответов агента на реплики игры (пульт 70/30).
+
+Минимальный интервал между LLM-ответами агента: 0 — агент отвечает на
+каждую стабильную реплику (прежнее поведение), N — не чаще раза в N секунд.
+Троттлинг срабатывает ДО LLM-вызова (экономия инференса и очереди), а
+контекст сцены (scene_delta) обновляется всегда — агент не теряет сюжет.
+"""
+from __future__ import annotations
+
+from ._common import (
+    Err,
+    Ok,
+    SdkError,
+    _trace_log_write,
+    plugin_entry,
+    tr,
+)
+from .galgame_set_reading_debounce import _coerce_float
+from ..models import STORE_NARRATOR_RESPOND_MIN_INTERVAL_SECONDS
+
+
+class _GalgameSetNarratorSettingsMixin:
+    @plugin_entry(
+        id="galgame_set_narrator_settings",
+        name=tr(
+            "entries.galgame_set_narrator_settings.name",
+            default="Частота ответов агента",
+        ),
+        description=tr(
+            "entries.galgame_set_narrator_settings.description",
+            default=(
+                "Минимальный интервал между ответами агента на реплики игры "
+                "(сек). 0 — агент отвечает на каждую реплику."
+            ),
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "min_interval_seconds": {
+                    "type": "number",
+                    "minimum": 0.0,
+                    "maximum": 3600.0,
+                },
+            },
+            "required": ["min_interval_seconds"],
+        },
+        llm_result_fields=["summary"],
+    )
+    async def galgame_set_narrator_settings(
+        self,
+        min_interval_seconds: float = 0.0,
+        **_,
+    ):
+        if self._cfg is None:
+            return Err(SdkError(self._not_configured_message()))
+
+        parsed, error = _coerce_float(min_interval_seconds, 0.0, 0.0, 3600.0)
+        if error is not None:
+            return Err(SdkError(f"min_interval_seconds: {error}"))
+        parsed = round(parsed, 1)
+
+        old = float(
+            getattr(
+                self._cfg.narrator,
+                "narrator_respond_min_interval_seconds",
+                0.0,
+            )
+            or 0.0
+        )
+        if parsed != old:
+            # Живая мутация: нарратор перечитывает конфиг на каждый вызов
+            # _maybe_narrate_lines.
+            self._cfg.narrator.narrator_respond_min_interval_seconds = parsed
+            try:
+                self._config_service.persist_narrator_respond_interval(
+                    min_interval_seconds=parsed
+                )
+            except Exception as exc:
+                self._cfg.narrator.narrator_respond_min_interval_seconds = old
+                return Err(SdkError(f"persist narrator settings failed: {exc}"))
+
+        try:
+            _trace_log_write(
+                "UI",
+                "Изменена частота ответов агента",
+                {"old_seconds": old, "new_seconds": parsed},
+            )
+        except Exception:
+            pass
+        return Ok(
+            {
+                "narrator_respond_min_interval_seconds": parsed,
+                "summary": (
+                    f"narrator respond min interval: "
+                    f"{'каждая реплика' if parsed <= 0 else f'{parsed:g} сек'}"
+                ),
+            }
+        )

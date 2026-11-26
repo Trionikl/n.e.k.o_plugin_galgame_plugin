@@ -40,6 +40,13 @@ class _GalgameSetOcrCaptureEnabledMixin:
             current_target = dict(self._state.ocr_window_target or {})
 
         last_window_key = str(current_target.get("window_key") or "")
+        if not last_window_key:
+            # Таргет в state пуст (например, после рестарта до выбора окна):
+            # НЕ затираем сохранённый ключ «последней выбранной игры» из
+            # ocr_target_state.json — иначе после рестарта восстанавливать
+            # будет нечего.
+            prev_state = self._load_ocr_target_state() or {}
+            last_window_key = str(prev_state.get("last_window_key") or "")
         self._save_ocr_target_state({
             "last_window_key": last_window_key,
             "capture_enabled": enabled,

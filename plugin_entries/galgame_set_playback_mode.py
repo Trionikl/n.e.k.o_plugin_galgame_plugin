@@ -8,6 +8,11 @@ LLM-гейтвей блокирует все сетевые вызовы в dire
 Возврат в любой активный режим включает захват обратно (fast loop
 перезапускается внутри galgame_set_ocr_capture_enabled(true)) — рестарт
 плагина не нужен.
+
+Отказоустойчивость: каждый шаг (mode / pipeline / capture) применяется
+НЕЗАВИСИМО. Ошибка одного шага не отменяет остальные; ошибки собираются
+в partial_errors и попадают в trace-лог — молчаливых падений больше нет.
+Err возвращается только если не применился ни один шаг.
 """
 from __future__ import annotations
 
@@ -32,6 +37,40 @@ _PLAYBACK_PLANS = {
 
 
 class _GalgameSetPlaybackModeMixin:
+    # ─── Приватные хелперы шагов: Err-результат подвызова превращается в
+    # исключение, чтобы ошибка шага была видна и логируема ───
+
+    def _playback_result_error_text(self, result: Any) -> str:
+        # Ok/Err — функции-фабрики SDK, а не классы: различаем по атрибуту
+        # value (Ok-обёртка) / error (Err-обёртка).
+        value = getattr(result, "value", None)
+        if value is not None:
+            return ""
+        error = getattr(result, "error", None)
+        if error is None:
+            return ""
+        return str(getattr(error, "message", None) or error)
+
+    async def _playback_apply_mode(self, mode: str) -> None:
+        result = await self.galgame_set_mode(mode=mode)
+        error_text = self._playback_result_error_text(result)
+        if error_text:
+            raise RuntimeError(f"galgame_set_mode failed: {error_text}")
+
+    async def _playback_apply_pipeline(self, pipeline: str) -> None:
+        result = await self.galgame_set_tts_pipeline(pipeline=pipeline)
+        error_text = self._playback_result_error_text(result)
+        if error_text:
+            raise RuntimeError(f"galgame_set_tts_pipeline failed: {error_text}")
+
+    async def _playback_apply_capture(self, capture: bool) -> None:
+        result = await self.galgame_set_ocr_capture_enabled(capture_enabled=capture)
+        error_text = self._playback_result_error_text(result)
+        if error_text:
+            raise RuntimeError(
+                f"galgame_set_ocr_capture_enabled failed: {error_text}"
+            )
+
     @plugin_entry(
         id="galgame_set_playback_mode",
         name=tr(
@@ -64,45 +103,70 @@ class _GalgameSetPlaybackModeMixin:
         if normalized not in _PLAYBACK_MODES:
             return Err(SdkError(f"invalid playback mode: {playback!r}"))
         mode, pipeline, capture = _PLAYBACK_PLANS[normalized]
-        results = []
-        results.append(await self.galgame_set_mode(mode=mode))
-        results.append(await self.galgame_set_tts_pipeline(pipeline=pipeline))
-        results.append(
-            await self.galgame_set_ocr_capture_enabled(capture_enabled=capture)
-        )
-        # Ok/Err здесь — функции-фабрики SDK, а не классы: различаем по
-        # атрибуту value (Ok-обёртка) / error (Err-обёртка).
-        def _is_error(result: Any) -> bool:
-            value = getattr(result, "value", None)
-            if value is not None:
-                return False
-            return getattr(result, "error", None) is not None
-
-        errors = [r for r in results if _is_error(r)]
+        # Ранний trace на входе: любое обращение к пульту видно в логе,
+        # даже если все шаги упали.
         try:
             _trace_log_write(
                 "UI",
-                f"Действие UI: galgame_set_playback_mode ({normalized})",
+                f"Пульт: вход в galgame_set_playback_mode ({normalized})",
+                {
+                    "playback": normalized,
+                    "plan": f"mode={mode}, pipeline={pipeline}, capture={capture}",
+                },
+            )
+        except Exception:
+            pass
+
+        step_errors: list[str] = []
+        for label, step_call in (
+            ("mode", lambda: self._playback_apply_mode(mode)),
+            ("pipeline", lambda: self._playback_apply_pipeline(pipeline)),
+            ("capture", lambda: self._playback_apply_capture(capture)),
+        ):
+            try:
+                await step_call()
+            except Exception as exc:
+                step_errors.append(f"{label}: {type(exc).__name__}: {exc}")
+                try:
+                    _trace_log_write(
+                        "UI",
+                        f"Пульт: шаг {label} упал при playback={normalized}: "
+                        f"{type(exc).__name__}: {exc}",
+                        {"playback": normalized, "step": label},
+                    )
+                except Exception:
+                    pass
+
+        try:
+            _trace_log_write(
+                "UI",
+                f"Действие UI: galgame_set_playback_mode ({normalized}) "
+                f"{'FAIL' if len(step_errors) == 3 else ('partial' if step_errors else 'OK')}",
                 {
                     "playback": normalized,
                     "mode": mode,
                     "pipeline": pipeline,
                     "capture": capture,
+                    "partial_errors": step_errors,
                 },
             )
         except Exception:
             pass
-        if errors:
-            return errors[0]
-        return Ok(
-            {
-                "playback": normalized,
-                "mode": mode,
-                "tts_pipeline": pipeline,
-                "capture_enabled": capture,
-                "summary": (
-                    f"playback={normalized} "
-                    f"(mode={mode}, pipeline={pipeline}, capture={capture})"
-                ),
-            }
-        )
+
+        if len(step_errors) == 3:
+            return Err(SdkError("; ".join(step_errors)))
+        result: dict[str, Any] = {
+            "playback": normalized,
+            "mode": mode,
+            "tts_pipeline": pipeline,
+            "capture_enabled": capture,
+            "summary": (
+                f"playback={normalized} "
+                f"(mode={mode}, pipeline={pipeline}, capture={capture})"
+            ),
+        }
+        if step_errors:
+            # Применено частично — сообщаем, какие шаги не прошли.
+            result["partial_errors"] = list(step_errors)
+            result["summary"] += " | partial: " + "; ".join(step_errors)
+        return Ok(result)

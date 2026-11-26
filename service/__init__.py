@@ -2715,6 +2715,9 @@ def _build_status_payload_unchecked(
             "max_chars": int(getattr(config, "narrator_max_chars", 240) or 240),
             "drop_after_seconds": float(getattr(config, "narrator_drop_after_seconds", 12.0) or 12.0),
             "include_speaker": bool(getattr(config, "narrator_include_speaker", True)),
+            "respond_min_interval_seconds": float(
+                getattr(config, "narrator_respond_min_interval_seconds", 0.0) or 0.0
+            ),
         },
         "bound_game_id": state.bound_game_id,
         "available_game_ids": list(state.available_game_ids),

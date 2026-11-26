@@ -134,6 +134,9 @@ class GalgameNarratorConfig:
     narrator_tts_mirror_text: bool = True
     narrator_tts_interrupt: bool = True
     narrator_tts_timeout_seconds: float = 8.0
+    # Минимальный интервал между ответами агента на реплики игры (сек).
+    # 0 — агент отвечает на каждую реплику (прежнее поведение).
+    narrator_respond_min_interval_seconds: float = 0.0
 
 
 @dataclass(slots=True)
@@ -380,6 +383,10 @@ class GalgameConfig:
         "narrator_tts_mirror_text": ("narrator", "narrator_tts_mirror_text"),
         "narrator_tts_interrupt": ("narrator", "narrator_tts_interrupt"),
         "narrator_tts_timeout_seconds": ("narrator", "narrator_tts_timeout_seconds"),
+        "narrator_respond_min_interval_seconds": (
+            "narrator",
+            "narrator_respond_min_interval_seconds",
+        ),
         "memory_reader_enabled": ("memory_reader", "memory_reader_enabled"),
         "memory_reader_textractor_path": ("memory_reader", "memory_reader_textractor_path"),
         "memory_reader_textractor_proxy": ("memory_reader", "memory_reader_textractor_proxy"),

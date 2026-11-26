@@ -182,6 +182,11 @@ class GalgameNarratorMixin:
             "tts_mirror_text": bool(getattr(cfg, "narrator_tts_mirror_text", True)),
             "tts_interrupt": bool(getattr(cfg, "narrator_tts_interrupt", True)),
             "tts_timeout": float(getattr(cfg, "narrator_tts_timeout_seconds", 8.0) or 8.0),
+            # Частота ответов агента: минимальный интервал между ответами
+            # (сек). 0 — на каждую реплику.
+            "min_respond_interval": float(
+                getattr(cfg, "narrator_respond_min_interval_seconds", 0.0) or 0.0
+            ),
         }
 
     @staticmethod
@@ -233,6 +238,18 @@ class GalgameNarratorMixin:
         quiet = self._narrator_is_quiet(mode)
 
         now_mono = asyncio.get_running_loop().time()
+        # Троттлинг ответов агента: ДО валидации и LLM-вызова. Контекст сцены
+        # (scene_delta) не трогаем — агент продолжает «видеть» сюжет, просто
+        # не комментирует каждую реплику.
+        min_respond_interval = float(conf.get("min_respond_interval", 0.0) or 0.0)
+        last_respond_at = float(getattr(self, "_narrator_last_respond_at", 0.0) or 0.0)
+        if min_respond_interval > 0.0 and (now_mono - last_respond_at) < min_respond_interval:
+            self._narrator_trace(
+                f"dropped: respond_rate_limited since_last_s="
+                f"{round(now_mono - last_respond_at, 1)} < min={min_respond_interval:g} "
+                f"lines={len(lines)}"
+            )
+            return
         max_chars = conf.get("max_chars", 240)
         drop_after = conf.get("drop_after", 12.0)
         max_lines = conf.get("max_lines", 3)
@@ -360,6 +377,7 @@ class GalgameNarratorMixin:
                 priority=7,
                 metadata=metadata,
             )
+            self._narrator_last_respond_at = asyncio.get_running_loop().time()
             self._narrator_trace(
                 f"narration pushed pipeline={pipeline} mode={mode or 'narrator'} "
                 f"quiet={quiet} chars={len(clean)}"
@@ -452,6 +470,7 @@ class GalgameNarratorMixin:
             },
             ai_behavior="respond" if not quiet else "read",
         )
+        self._narrator_last_respond_at = asyncio.get_running_loop().time()
         self._narrator_trace(
             f"narration pushed pipeline=agent mode={mode or 'narrator'} "
             f"quiet={quiet} chars={len(clean_narration)}"
