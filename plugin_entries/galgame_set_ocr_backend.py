@@ -29,6 +29,13 @@ class _GalgameSetOcrBackendMixin:
                     "type": "string",
                     "enum": sorted(_OCR_CAPTURE_BACKEND_SELECTIONS),
                 },
+                "full_frame_enabled": {
+                    "type": "boolean",
+                    "description": (
+                        "Полноэкранный захват: OCR сканирует весь кадр "
+                        "(облачка реплик в любой части экрана)."
+                    ),
+                },
             },
         },
         llm_result_fields=["summary"],
@@ -37,6 +44,7 @@ class _GalgameSetOcrBackendMixin:
         self,
         backend_selection: str | None = None,
         capture_backend: str | None = None,
+        full_frame_enabled: bool | None = None,
         **_,
     ):
         if self._cfg is None:
@@ -47,7 +55,7 @@ class _GalgameSetOcrBackendMixin:
         # before validation so the schema set can drop the deprecated value.
         if normalized_capture == "imagegrab":
             normalized_capture = "mss"
-        if normalized_backend is None and normalized_capture is None:
+        if normalized_backend is None and normalized_capture is None and full_frame_enabled is None:
             return Err(SdkError("backend_selection or capture_backend is required"))
         if normalized_backend is not None and normalized_backend not in _OCR_BACKEND_SELECTIONS:
             return Err(SdkError(f"invalid OCR backend: {backend_selection!r}"))
@@ -56,6 +64,9 @@ class _GalgameSetOcrBackendMixin:
 
         old_backend = self._cfg.ocr_reader_backend_selection
         old_capture = self._cfg.ocr_reader_capture_backend
+        old_full_frame = bool(
+            getattr(self._cfg, "ocr_reader_full_frame_enabled", False)
+        )
         old_backend_explicit = bool(
             getattr(self._cfg, "ocr_reader_backend_selection_explicit", False)
         )
@@ -64,12 +75,18 @@ class _GalgameSetOcrBackendMixin:
         )
         backend_changed = normalized_backend is not None and normalized_backend != old_backend
         capture_changed = normalized_capture is not None and normalized_capture != old_capture
+        full_frame_changed = (
+            full_frame_enabled is not None
+            and bool(full_frame_enabled) != old_full_frame
+        )
         if normalized_backend is not None:
             self._cfg.ocr_reader_backend_selection = normalized_backend
             self._cfg.ocr_reader_backend_selection_explicit = True
         if normalized_capture is not None:
             self._cfg.ocr_reader_capture_backend = normalized_capture
             self._cfg.ocr_reader_capture_backend_explicit = True
+        if full_frame_enabled is not None:
+            self._cfg.ocr_reader_full_frame_enabled = bool(full_frame_enabled)
         if self._ocr_reader_manager is not None:
             try:
                 self._ocr_reader_manager.update_config(self._cfg)
@@ -80,6 +97,8 @@ class _GalgameSetOcrBackendMixin:
                 if normalized_capture is not None:
                     self._cfg.ocr_reader_capture_backend = old_capture
                     self._cfg.ocr_reader_capture_backend_explicit = old_capture_explicit
+                if full_frame_enabled is not None:
+                    self._cfg.ocr_reader_full_frame_enabled = old_full_frame
                 return Err(SdkError(f"apply OCR backend failed: {exc}"))
 
         with self._state_lock:
@@ -92,9 +111,14 @@ class _GalgameSetOcrBackendMixin:
                 backend_selection=normalized_backend,
                 capture_backend=normalized_capture,
             )
+            if full_frame_enabled is not None:
+                self._config_service.persist_full_frame(
+                    enabled=bool(full_frame_enabled),
+                )
         except Exception as exc:
             self._cfg.ocr_reader_backend_selection = old_backend
             self._cfg.ocr_reader_capture_backend = old_capture
+            self._cfg.ocr_reader_full_frame_enabled = old_full_frame
             self._cfg.ocr_reader_backend_selection_explicit = old_backend_explicit
             self._cfg.ocr_reader_capture_backend_explicit = old_capture_explicit
             if self._ocr_reader_manager is not None:
@@ -145,9 +169,13 @@ class _GalgameSetOcrBackendMixin:
         payload = {
             "backend_selection": self._cfg.ocr_reader_backend_selection,
             "capture_backend": self._cfg.ocr_reader_capture_backend,
+            "full_frame_enabled": bool(
+                getattr(self._cfg, "ocr_reader_full_frame_enabled", False)
+            ),
             "summary": (
                 f"OCR backend={self._cfg.ocr_reader_backend_selection} "
-                f"capture_backend={self._cfg.ocr_reader_capture_backend}"
+                f"capture_backend={self._cfg.ocr_reader_capture_backend} "
+                f"full_frame={bool(getattr(self._cfg, 'ocr_reader_full_frame_enabled', False))}"
             ),
         }
         return Ok(payload)

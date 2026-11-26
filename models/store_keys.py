@@ -60,6 +60,7 @@ STORE_PURE_MENU_GATE_STOPWORDS_RU = "pure_menu_gate_stopwords_ru"
 STORE_PURE_MENU_GATE_STOPWORDS_EN = "pure_menu_gate_stopwords_en"
 STORE_PURE_MENU_GATE_MAX_LINES = "pure_menu_gate_max_lines"
 STORE_PURE_MENU_GATE_MIN_MATCH_RATIO = "pure_menu_gate_min_match_ratio"
+STORE_OCR_FULL_FRAME_ENABLED = "ocr_reader_full_frame_enabled"
 STORE_KEYS = (
     STORE_BOUND_GAME_ID,
     STORE_MODE,
@@ -116,4 +117,5 @@ STORE_KEYS = (
     STORE_PURE_MENU_GATE_STOPWORDS_EN,
     STORE_PURE_MENU_GATE_MAX_LINES,
     STORE_PURE_MENU_GATE_MIN_MATCH_RATIO,
+    STORE_OCR_FULL_FRAME_ENABLED,
 )

@@ -61,6 +61,7 @@ from ..models import (
     STORE_PURE_MENU_GATE_STOPWORDS_EN,
     STORE_PURE_MENU_GATE_STOPWORDS_RU,
     STORE_PUSH_NOTIFICATIONS,
+    STORE_OCR_FULL_FRAME_ENABLED,
     STORE_RAPIDOCR_AUTO_DETECT_LANG,
     STORE_RAPIDOCR_AUTO_DETECT_LAST_LANG,
     STORE_RAPIDOCR_LANG_TYPE,
@@ -268,6 +269,7 @@ class GalgameStore:
         raw_pure_menu_gate_min_match_ratio = self._read(
             STORE_PURE_MENU_GATE_MIN_MATCH_RATIO, None
         )
+        raw_full_frame = self._read(STORE_OCR_FULL_FRAME_ENABLED, None)
         rapidocr_lang = (
             raw_rapidocr_lang.strip().lower()
             if isinstance(raw_rapidocr_lang, str)
@@ -449,6 +451,9 @@ class GalgameStore:
                 if isinstance(raw_pure_menu_gate_min_match_ratio, (int, float))
                 and not isinstance(raw_pure_menu_gate_min_match_ratio, bool)
                 else None
+            ),
+            STORE_OCR_FULL_FRAME_ENABLED: (
+                self._coerce_bool(raw_full_frame)
             ),
         }
 

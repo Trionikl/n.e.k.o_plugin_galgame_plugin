@@ -18,6 +18,7 @@ from .models import (
     STORE_OCR_BACKEND_SELECTION,
     STORE_OCR_CAPTURE_BACKEND,
     STORE_OCR_FAST_LOOP_ENABLED,
+    STORE_OCR_FULL_FRAME_ENABLED,
     STORE_OCR_POLL_INTERVAL_SECONDS,
     STORE_OCR_SCREEN_TEMPLATES,
     STORE_OCR_TRIGGER_MODE,
@@ -79,6 +80,12 @@ class GalgamePluginConfigService:
                 STORE_OCR_CAPTURE_BACKEND,
                 normalized_capture_backend,
             )
+
+    def persist_full_frame(self, *, enabled: bool) -> None:
+        self._plugin._persist.persist_config_override(
+            STORE_OCR_FULL_FRAME_ENABLED,
+            bool(enabled),
+        )
 
     def persist_rapidocr_lang(
         self,

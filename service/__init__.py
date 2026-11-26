@@ -856,6 +856,10 @@ def build_config(raw_config: dict[str, Any]) -> GalgameConfig:
         narrator_attention_gate_enabled=_coerce_bool(
             narrator_obj.get("attention_gate_enabled"), False
         ),
+        # Изоляция рассказчика: блокировка push scene_delta агенту (ТЗ).
+        narrator_scene_delta_enabled=_coerce_bool(
+            narrator_obj.get("scene_delta_enabled"), False
+        ),
         memory_reader_enabled=_coerce_bool(
             memory_reader_obj.get("enabled"),
             _default_memory_reader_enabled(),
@@ -952,6 +956,11 @@ def build_config(raw_config: dict[str, Any]) -> GalgameConfig:
         ocr_reader_frame_cache_enabled=_coerce_bool(
             ocr_reader_obj.get("frame_cache_enabled"),
             True,
+        ),
+        # Полноэкранный захват (Dynamic Region) для 3D-игр с облачками.
+        ocr_reader_full_frame_enabled=_coerce_bool(
+            ocr_reader_obj.get("full_frame_enabled"),
+            False,
         ),
         ocr_reader_languages=str(ocr_reader_obj.get("languages") or "chi_sim+jpn+eng"),
         ocr_reader_winocr_lang=_coerce_winocr_lang(
@@ -2892,6 +2901,10 @@ def _build_status_payload_unchecked(
         ),
         "ocr_reader_trigger_mode": config.ocr_reader_trigger_mode,
         "ocr_reader_fast_loop_enabled": config.ocr_reader_fast_loop_enabled,
+        # Полноэкранный захват (Dynamic Region): для тумблера в UI.
+        "ocr_full_frame_enabled": bool(
+            getattr(config, "ocr_reader_full_frame_enabled", False)
+        ),
         "ocr_reader_background_scene_change_distance": (
             config.ocr_reader_background_scene_change_distance
         ),

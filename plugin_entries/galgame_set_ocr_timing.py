@@ -23,7 +23,7 @@ class _GalgameSetOcrTimingMixin:
             "properties": {
                 "poll_interval_seconds": {
                     "type": "number",
-                    "minimum": 0.5,
+                    "minimum": 0.1,
                     "maximum": 10.0,
                 },
                 "trigger_mode": {
@@ -50,8 +50,10 @@ class _GalgameSetOcrTimingMixin:
             normalized_interval = float(poll_interval_seconds)
         except (TypeError, ValueError):
             return Err(SdkError("poll_interval_seconds must be a number"))
-        if normalized_interval < 0.5 or normalized_interval > 10.0:
-            return Err(SdkError("poll_interval_seconds must be between 0.5 and 10.0"))
+        # 0.1 (ТЗ): цикл OCR 100 мс–10 с; прод-целевой цикл 0.2–0.3 с
+        # для полноэкранного захвата на GPU (DML).
+        if normalized_interval < 0.1 or normalized_interval > 10.0:
+            return Err(SdkError("poll_interval_seconds must be between 0.1 and 10.0"))
         try:
             normalized_trigger_mode = _normalize_ocr_trigger_mode(
                 trigger_mode or self._cfg.ocr_reader_trigger_mode

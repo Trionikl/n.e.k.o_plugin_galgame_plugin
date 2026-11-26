@@ -98,6 +98,7 @@ from .models import (
     STORE_OCR_CAPTURE_BACKEND,
     STORE_OCR_CAPTURE_PROFILES,
     STORE_OCR_FAST_LOOP_ENABLED,
+    STORE_OCR_FULL_FRAME_ENABLED,
     STORE_OCR_POLL_INTERVAL_SECONDS,
     STORE_OCR_SCREEN_TEMPLATES,
     STORE_OCR_TRIGGER_MODE,
@@ -2974,6 +2975,10 @@ class GalgamePlugin(
         value = overrides.get(STORE_OCR_FAST_LOOP_ENABLED)
         if value is not None:
             self._cfg.ocr_reader.ocr_reader_fast_loop_enabled = bool(value)
+
+        value = overrides.get(STORE_OCR_FULL_FRAME_ENABLED)
+        if value is not None:
+            self._cfg.ocr_reader.ocr_reader_full_frame_enabled = bool(value)
 
         value = overrides.get(STORE_LLM_VISION_ENABLED)
         if value is not None:

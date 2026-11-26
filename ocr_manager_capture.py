@@ -1064,6 +1064,21 @@ class CaptureMixin:
         stage: str = _AIHONG_DIALOGUE_STAGE,
         apply_zero_click: bool = True,
     ) -> ResolvedOcrCaptureSelection:
+        # Полноэкранный захват (Dynamic Region, ТЗ): нулевые инсеты дают
+        # полный кадр — детектор ищет облачка реплик в любой части экрана
+        # (3D-игры вроде Guild Wars 2). Перекрывает сохранённые профили,
+        # встроенные пресеты и zero-click калибровку.
+        if bool(getattr(self._config, "ocr_reader_full_frame_enabled", False)):
+            return ResolvedOcrCaptureSelection(
+                profile=OcrCaptureProfile(
+                    left_inset_ratio=0.0,
+                    right_inset_ratio=0.0,
+                    top_ratio=0.0,
+                    bottom_inset_ratio=0.0,
+                ),
+                match_source=OCR_CAPTURE_PROFILE_MATCH_SOURCE_CONFIG_DEFAULT,
+            )
+
         configured_profile = _lookup_capture_profile(
             self._capture_profiles,
             target,

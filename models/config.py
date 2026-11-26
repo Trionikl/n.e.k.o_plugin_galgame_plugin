@@ -149,6 +149,9 @@ class GalgameNarratorConfig:
     # IGNORE до обращения к LLM; между «внимательными» ответами держится
     # пауза усталости в несколько реплик (streak_fatigue).
     narrator_attention_gate_enabled: bool = False
+    # Изоляция рассказчика (ТЗ): в режиме narrator push scene_delta агенту
+    # полностью блокируется — рассказчик выполняет только прямой TTS-дубляж.
+    narrator_scene_delta_enabled: bool = False
 
 
 @dataclass(slots=True)
@@ -218,6 +221,10 @@ class GalgameOcrReaderConfig:
     ocr_reader_unobserved_advance_hold_duration_seconds: float = 0.0
     # Кэш последнего кадра OCR на случай, если захват вернул пусто.
     ocr_reader_frame_cache_enabled: bool = True
+    # Полноэкранный захват (Dynamic Region): OCR-профиль обнуляется, детектор
+    # сканирует весь кадр, а не только нижнюю область диалога — для 3D-игр
+    # (Guild Wars 2 и т.п.) с парящими облачками реплик в любой части экрана.
+    ocr_reader_full_frame_enabled: bool = False
     # Zero-Click калибровка: при смене/выборе окна или изменении его
     # геометрии автоматически рассчитать профиль области диалога
     # (нижние 25–28% высоты, центральные 90% ширины). Пользовательские
@@ -241,7 +248,9 @@ class GalgameGameModeConfig:
 @dataclass(slots=True)
 class GalgameSmartReadingConfig:
     # Дебаунс SmartReadingPipeline, сек. 0 — дебаунс отключён.
-    reading_debounce_seconds: float = 1.5
+    # 0.4 (ТЗ): окно 350–450 мс, чтобы допечаталась «пишущая машинка»
+    # или зафиксировалось облачко реплики, до передачи строки в пайплайн.
+    reading_debounce_seconds: float = 0.4
     # Максимальный интервал повторной отправки стабильного текста, сек.
     # 0 — повторная отправка отключена.
     reading_resend_interval_seconds: float = 10.0
@@ -411,6 +420,10 @@ class GalgameConfig:
             "narrator",
             "narrator_attention_gate_enabled",
         ),
+        "narrator_scene_delta_enabled": (
+            "narrator",
+            "narrator_scene_delta_enabled",
+        ),
         "memory_reader_enabled": ("memory_reader", "memory_reader_enabled"),
         "memory_reader_textractor_path": ("memory_reader", "memory_reader_textractor_path"),
         "memory_reader_textractor_proxy": ("memory_reader", "memory_reader_textractor_proxy"),
@@ -480,6 +493,7 @@ class GalgameConfig:
         "ocr_reader_max_unobserved_advances_before_hold": ("ocr_reader", "ocr_reader_max_unobserved_advances_before_hold"),
         "ocr_reader_unobserved_advance_hold_duration_seconds": ("ocr_reader", "ocr_reader_unobserved_advance_hold_duration_seconds"),
         "ocr_reader_frame_cache_enabled": ("ocr_reader", "ocr_reader_frame_cache_enabled"),
+        "ocr_reader_full_frame_enabled": ("ocr_reader", "ocr_reader_full_frame_enabled"),
         "vision_classifier_enabled": ("vision", "vision_classifier_enabled"),
         "vision_classifier_model_dir": ("vision", "vision_classifier_model_dir"),
         "vision_classifier_model_name": ("vision", "vision_classifier_model_name"),
