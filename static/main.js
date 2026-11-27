@@ -4418,7 +4418,7 @@ const INSPECTOR_DATA = [
   { selector: '#traceOpenLogBtn, #mTraceOpenBtn', title: 'Открыть trace-лог', desc: 'Открывает galgame_trace.log в системном редакторе.', on: 'Запускает редактор с файлом лога.', off: 'Файл не меняется.' },
   { selector: '#traceClearBtn, #mTraceClearBtn', title: 'Очистить trace-лог', desc: 'Обнуляет текущий файл galgame_trace.log (запись продолжается, если включена).', on: 'Файл очищается, счётчики логов сбрасываются.', off: 'Лог сохранится как есть.' },
   { selector: '#refreshBtn', title: '«Обновить всё»', desc: 'Запрашивает свежий статус плагина: окно, захват, настройки, агент и телеметрию за один проход.', on: 'Вся панель обновляется из текущих данных плагина.', off: 'Данные не запрашиваются.' },
-  { selector: '#mWindowBadge, #mWindowName, #mWindowSelectBtn', title: 'Окно игры (70/30)', desc: 'Текущее окно захвата в шапке пульта. Кнопка «Выбрать» открывает выбор OCR-окна.', on: 'Захват и OCR работают по выбранному окну.', off: 'Без окна реплики не распознаются.' },
+  { selector: '#mWindowSelectBtn', title: 'Окно игры (70/30)', desc: 'Кнопка «Выбрать» открывает выбор OCR-окна. Название текущего окна показывается бейджем в шапке, когда захват активен.', on: 'Захват и OCR работают по выбранному окну.', off: 'Без окна реплики не распознаются.' },
   { selector: '#ocrCaptureToggleBtn', title: 'Захват и OCR: вкл/выкл', desc: 'Глобальный тумблер захвата окна и распознавания. Отключается в простое, чтобы не грузить CPU/GPU.', on: 'Плагин начинает снимать кадр и распознавать текст.', off: 'Захват и OCR останавливаются, CPU/GPU разгружаются.' },
   { selector: '#mTeleEngine', title: 'Телеметрия: Движок', desc: 'Фактический бэкенд захвата (dxcam/mss/pyautogui). Суффикс «(временно)» = fallback с DXcam на MSS; после возврата окна на передний план DXcam включится автоматически.', on: 'Показывает, каким бэкендом сейчас снимается кадр.', off: 'Строка пустая, пока нет статуса.' },
   { selector: '#mTeleWindow', title: 'Телеметрия: Окно', desc: 'Название целевого окна и наличие фокуса (фокус нужен DXcam-захвату).', on: 'Показывает активное окно захвата.', off: 'Останется «—», пока окно не выбрано.' },
@@ -5843,6 +5843,10 @@ function renderOcrRuntime(status) {
   if (mWindowName) {
     mWindowName.textContent = windowTitle || '—';
   }
+  const mWindowBadge = document.getElementById('mWindowBadge');
+  if (mWindowBadge) {
+    mWindowBadge.hidden = !(windowTitle && windowTitle !== '—');
+  }
 }
 
 function renderSnapshotGridFromLatestData() {
@@ -6965,6 +6969,62 @@ function renderPipelineMonitorModern(values) {
       : failed ? uiT('ui.pipeline.step_tts_failed', '3. TTS ⚠️')
         : uiT('ui.pipeline.step_tts', '3. TTS'));
 
+  // R9 (ТЗ 27.11.2026): явный шаг конвейера сопровождения под степпером.
+  const pipeStatus = document.getElementById('mPipelineStatus');
+  if (pipeStatus) {
+    const cp = (values.companionPipeline && typeof values.companionPipeline === 'object')
+      ? values.companionPipeline
+      : {};
+    const step = String(cp.step || '').toLowerCase();
+    const outcome = String(cp.outcome || '').toLowerCase();
+    const detail = String(cp.detail || '').trim();
+    let text;
+    let state = 'idle';
+    if (cp.paused) {
+      state = 'paused';
+      text = uiT('ui.pipeline.status.paused', '⏸ пауза (окно не в фокусе)');
+    } else if (!step) {
+      state = 'idle';
+      text = uiT('ui.pipeline.status.idle', '— ожидание текста —');
+    } else if (step === 'capture' || step === 'ocr') {
+      state = 'busy';
+      text = uiT('ui.pipeline.status.capture', 'захват кадра…');
+    } else if (step === 'filter') {
+      state = 'busy';
+      text = uiT('ui.pipeline.status.filter', 'фильтрация текста…');
+    } else if (step === 'stability') {
+      state = 'busy';
+      text = detail
+        ? uiTf('ui.pipeline.status.stability_n', 'текст стабилен {n} с', { n: detail })
+        : uiT('ui.pipeline.status.stability', 'ожидание стабильности текста…');
+    } else if (step === 'llm_context' || step === 'generation') {
+      state = 'busy';
+      text = uiT('ui.pipeline.status.generation', 'запрос к LLM…');
+    } else if (step === 'speak') {
+      state = outcome === 'failed' ? 'error' : 'busy';
+      text = outcome === 'failed'
+        ? uiT('ui.pipeline.status.speak_failed', 'сбой озвучки ⚠️')
+        : uiT('ui.pipeline.status.speak', 'озвучка…');
+    } else if (step === 'chat') {
+      state = 'done';
+      text = uiT('ui.pipeline.status.delivered', 'реплика доставлена ✓');
+    } else {
+      state = 'busy';
+      text = uiT('ui.pipeline.status.working', 'обработка…');
+    }
+    pipeStatus.dataset.state = state;
+    pipeStatus.textContent = text;
+  }
+  // R7 (ТЗ 27.11.2026): зеркало актуального dwell в поле настроек
+  // (только пока поле не в фокусе редактирования).
+  const dwellInput = document.getElementById('mDwellInput');
+  if (dwellInput
+    && document.activeElement !== dwellInput
+    && Number.isFinite(values.narratorDwell)
+    && values.narratorDwell > 0) {
+    dwellInput.value = String(Math.round(values.narratorDwell));
+  }
+
   const ocrText = document.getElementById('mOcrText');
   if (ocrText) {
     renderPreservingScroll(ocrText, () => {
@@ -7005,6 +7065,10 @@ function renderPipelineMonitorModern(values) {
   const windowName = document.getElementById('mWindowName');
   if (windowName) {
     windowName.textContent = values.windowTitle || '—';
+  }
+  const windowBadge = document.getElementById('mWindowBadge');
+  if (windowBadge) {
+    windowBadge.hidden = !(values.windowTitle && values.windowTitle !== '—');
   }
 }
 
@@ -7118,6 +7182,11 @@ function renderPipelineMonitor() {
     ttsStatus,
     runtimeActive: runtime.status === 'active',
     windowTitle: String(runtime.title || runtime.window_title || '').trim(),
+    companionPipeline: (status.companion_pipeline && typeof status.companion_pipeline === 'object')
+      ? status.companion_pipeline
+      : null,
+    narratorDwell: Number(status.narrator_dwell_min_seconds ?? NaN),
+    narratorRespondInterval: Number(status.narrator_respond_min_interval_seconds ?? NaN),
   });
 }
 
@@ -9993,6 +10062,113 @@ if (mAdvancedToggleBtn) {
     }
   });
 }
+
+// Пульт 70/30: табы расширенных настроек (ТЗ R6).
+const mAdvancedTabs = document.getElementById('mAdvancedTabs');
+if (mAdvancedTabs) {
+  mAdvancedTabs.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-mtab]');
+    if (!btn || !mAdvancedTabs.contains(btn)) {
+      return;
+    }
+    const tab = btn.dataset.mtab;
+    mAdvancedTabs.querySelectorAll('.m-tab-btn').forEach((el) => {
+      const active = el === btn;
+      el.classList.toggle('active', active);
+      el.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    document.querySelectorAll('#mAdvancedSettings [data-mtab-panel]').forEach((panel) => {
+      panel.hidden = panel.dataset.mtabPanel !== tab;
+    });
+  });
+}
+
+// Пульт 70/30: проверка звука TTS-канала (ТЗ D1/R6, новый entry).
+document.getElementById('mSoundCheckBtn')?.addEventListener('click', async () => {
+  try {
+    const result = await callPlugin('galgame_sound_check', {});
+    console.log('[galgame] sound check result', result);
+  } catch (error) {
+    console.error('[galgame] sound check failed', error);
+  }
+});
+
+// Пульт 70/30: dwell «Озвучивать после N секунд стабильного текста» (ТЗ R7).
+document.getElementById('mDwellSaveBtn')?.addEventListener('click', async () => {
+  const input = document.getElementById('mDwellInput');
+  if (!input || input.disabled) {
+    return;
+  }
+  const raw = String(input.value || '').trim().replace(',', '.');
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 1 || value > 120) {
+    input.classList.add('m-number-input-invalid');
+    setTimeout(() => input.classList.remove('m-number-input-invalid'), 1200);
+    return;
+  }
+  input.disabled = true;
+  try {
+    await callPlugin('galgame_set_narrator_settings', { dwell_min_seconds: value });
+    input.value = String(Math.round(value));
+  } catch (error) {
+    console.error('[galgame] set narrator dwell failed', error);
+  } finally {
+    input.disabled = false;
+  }
+});
+
+// Пульт 70/30: бенчмарк OCR-движков (ТЗ R1, новый entry).
+document.getElementById('mOcrBenchmarkBtn')?.addEventListener('click', async () => {
+  const btn = document.getElementById('mOcrBenchmarkBtn');
+  const resultBox = document.getElementById('mOcrBenchmarkResult');
+  const tbody = document.getElementById('mOcrBenchmarkBody');
+  const note = document.getElementById('mOcrBenchmarkNote');
+  if (!btn || btn.disabled) {
+    return;
+  }
+  btn.disabled = true;
+  btn.dataset.busy = 'true';
+  if (note) {
+    note.textContent = uiT('ui.advanced.benchmark.running', 'Замер выполняется, это займёт до минуты…');
+  }
+  if (resultBox) {
+    resultBox.hidden = true;
+  }
+  try {
+    const result = await callPlugin('galgame_ocr_benchmark', {});
+    const rows = Array.isArray(result?.rows) ? result.rows : [];
+    if (resultBox) {
+      resultBox.hidden = rows.length === 0;
+    }
+    if (tbody) {
+      tbody.innerHTML = rows.map((row) => `
+        <tr>
+          <td>${escapeHtml(String(row.engine || ''))}</td>
+          <td>${escapeHtml(String(row.frames ?? ''))}</td>
+          <td>${escapeHtml(String(row.avg_ms ?? '—'))}</td>
+          <td>${escapeHtml(String(row.median_ms ?? '—'))}</td>
+          <td>${escapeHtml(String(row.failures ?? '—'))}</td>
+        </tr>`).join('');
+    }
+    if (note) {
+      const reason = String(result?.dml_note || '').trim();
+      note.textContent = reason
+        ? reason
+        : uiT('ui.advanced.benchmark.done', 'Готово.');
+    }
+  } catch (error) {
+    console.error('[galgame] ocr benchmark failed', error);
+    if (resultBox) {
+      resultBox.hidden = true;
+    }
+    if (note) {
+      note.textContent = uiT('ui.advanced.benchmark.failed', 'Бенчмарк не выполнен — см. trace-лог.');
+    }
+  } finally {
+    btn.disabled = false;
+    delete btn.dataset.busy;
+  }
+});
 
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {

@@ -57,14 +57,26 @@
               <option value="advanced" data-i18n="ui.view_mode.advanced">Расширенный</option>
             </select>
             <div class="mode-switch" id="modeSwitch">
-              <button class="mode-btn" data-mode="silent" data-i18n="ui.mode.silent">Тихий</button>
-              <button class="mode-btn" data-mode="companion" data-i18n="ui.mode.companion">Сопровождение</button>
-              <button class="mode-btn" data-mode="narrator" data-i18n="ui.mode.narrator">Рассказчик</button>
+              <button class="mode-btn" data-mode="silent" data-i18n="ui.mode.silent"
+                title="Тихий режим: OCR работает, но спутница не отвечает и не озвучивает."
+                data-i18n-title="ui.tooltip.mode.silent">Тихий</button>
+              <button class="mode-btn" data-mode="companion" data-i18n="ui.mode.companion"
+                title="Режим Сопровождение: спутница сама решает, когда ответить репликой. Долгие повествования остаются без голоса."
+                data-i18n-title="ui.tooltip.mode.companion">Сопровождение</button>
+              <button class="mode-btn" data-mode="narrator" data-i18n="ui.mode.narrator"
+                title="Режим Рассказчик: каждая стабильная реплика озвучивается после паузы (задержка настраивается в Расширенных настройках)."
+                data-i18n-title="ui.tooltip.mode.narrator">Рассказчик</button>
             </div>
             <div class="tts-pipeline-switch" id="ttsPipelineSwitch">
-              <button class="pipeline-btn" data-pipeline="agent" data-i18n="ui.tts.pipeline.agent">Через Агента</button>
-              <button class="pipeline-btn" data-pipeline="direct" data-i18n="ui.tts.pipeline.direct">Напрямую</button>
-              <button class="pipeline-btn" data-pipeline="off" data-i18n="ui.tts.pipeline.off">Выкл</button>
+              <button class="pipeline-btn" data-pipeline="agent" data-i18n="ui.tts.pipeline.agent"
+                title="Озвучка через Агента: текст реплики уходит в LLM, ответ персонажа озвучивается с её характером и эмоциями."
+                data-i18n-title="ui.tooltip.tts.agent">Через Агента</button>
+              <button class="pipeline-btn" data-pipeline="direct" data-i18n="ui.tts.pipeline.direct"
+                title="Прямая озвучка: реплика отправляется в TTS сразу, без ответа LLM (быстрее, но без характера персонажа)."
+                data-i18n-title="ui.tooltip.tts.direct">Напрямую</button>
+              <button class="pipeline-btn" data-pipeline="off" data-i18n="ui.tts.pipeline.off"
+                title="Полностью отключить озвучку."
+                data-i18n-title="ui.tooltip.tts.off">Выкл</button>
             </div>
             <div class="speed-switch advanced-only" id="speedSwitch">
               <button class="speed-btn" data-speed="slow" data-i18n="ui.speed.slow">Медленно</button>
@@ -923,7 +935,7 @@
             </label>
             <button id="mTraceOpenBtn" class="m-btn" type="button" title="Открыть лог" data-i18n-title="ui.trace.open_in_editor">📂</button>
             <button id="mTraceClearBtn" class="m-btn" type="button" title="Очистить лог" data-i18n-title="ui.trace.clear">🗑️</button>
-            <span class="m-badge" id="mWindowBadge" title="Текущее окно игры">🎮 <span id="mWindowName">—</span></span>
+            <span class="m-badge" id="mWindowBadge" title="Текущее окно игры" hidden>🎮 <span id="mWindowName">—</span></span>
             <button id="mWindowSelectBtn" class="m-btn" type="button" data-first-run-action="select_ocr_window" data-i18n="ui.button.select_window_short">Выбрать</button>
           </div>
         </header>
@@ -933,9 +945,15 @@
           <div class="m-col-left">
             <section class="m-card m-controls-card">
               <div class="m-seg" id="mPlaybackSwitch" role="radiogroup" aria-label="Режим работы">
-                <button class="m-seg-btn" data-playback="companion" type="button" data-i18n="ui.mode.companion">Сопровождение</button>
-                <button class="m-seg-btn" data-playback="narrator" type="button" data-i18n="ui.mode.narrator">Рассказчик</button>
-                <button class="m-seg-btn" data-playback="off" type="button" data-i18n="ui.playback.off">Выключить</button>
+                <button class="m-seg-btn" data-playback="companion" type="button" data-i18n="ui.mode.companion"
+                  title="Режим Сопровождение: спутница сама решает, когда ответить репликой. Долгие повествования остаются без голоса — движок молчит, пока LLM не захочет вмешаться."
+                  data-i18n-title="ui.tooltip.mode.companion">Сопровождение</button>
+                <button class="m-seg-btn" data-playback="narrator" type="button" data-i18n="ui.mode.narrator"
+                  title="Режим Рассказчик: каждая стабильная реплика озвучивается после паузы (задержка настраивается в Расширенных настройках → Сопровождение). Длинные монологи не теряются."
+                  data-i18n-title="ui.tooltip.mode.narrator">Рассказчик</button>
+                <button class="m-seg-btn" data-playback="off" type="button" data-i18n="ui.playback.off"
+                  title="Выключить сопровождение: захват и OCR продолжают работать, но голос и реакции спутницы отключаются."
+                  data-i18n-title="ui.tooltip.mode.off">Выключить</button>
               </div>
             </section>
 
@@ -952,6 +970,7 @@
                 <li class="m-step-arrow" aria-hidden="true">➔</li>
                 <li id="mStepTts" data-i18n="ui.pipeline.step_tts">3. TTS</li>
               </ol>
+              <div class="m-pipeline-status" id="mPipelineStatus" data-i18n="ui.pipeline.status.idle">— ожидание текста —</div>
             </section>
 
             <section class="m-card m-screen-card" data-modern-target="ocr">
@@ -992,6 +1011,13 @@
              ширину раскладки. Правая колонка — только мониторинг/справка. -->
         <section class="m-card m-advanced m-advanced-central" id="mAdvancedSettings" hidden>
           <h4 class="m-card-title" data-i18n="ui.advanced.settings">Расширенные настройки</h4>
+          <div class="m-advanced-tabs" id="mAdvancedTabs" role="tablist" aria-label="Разделы расширенных настроек">
+            <button class="m-tab-btn active" data-mtab="ocr" type="button" data-i18n="ui.advanced.tab.ocr">OCR</button>
+            <button class="m-tab-btn" data-mtab="tts" type="button" data-i18n="ui.advanced.tab.tts">Озвучка</button>
+            <button class="m-tab-btn" data-mtab="companion" type="button" data-i18n="ui.advanced.tab.companion">Сопровождение</button>
+            <button class="m-tab-btn" data-mtab="misc" type="button" data-i18n="ui.advanced.tab.misc">Прочее</button>
+          </div>
+          <div class="m-advanced-panel" data-mtab-panel="ocr">
           <div class="m-advanced-block">
             <span class="m-advanced-label" data-i18n="ui.ocr.engine.label">OCR Engine</span>
             <div class="m-seg" id="mOcrEngineSwitch" role="radiogroup" aria-label="OCR Engine">
@@ -1038,6 +1064,47 @@
             <small class="field-note" data-i18n="ui.ocr.winocr_lang_hint_modern">По умолчанию RU — корректно читает кириллицу и латинские имена. AUTO может уйти на EN и начать транслитерировать кириллицу.</small>
           </div>
           <div class="m-advanced-block">
+            <span class="m-advanced-label" data-i18n="ui.advanced.benchmark.label">Бенчмарк OCR</span>
+            <div class="m-advanced-actions">
+              <button id="mOcrBenchmarkBtn" class="m-btn" type="button"
+                title="Замерить скорость обоих OCR-движков на 30 живых кадров с текущего окна игры."
+                data-i18n="ui.advanced.benchmark.button">⏱️ Запустить бенчмарк</button>
+            </div>
+            <div id="mOcrBenchmarkResult" class="m-benchmark-result" hidden>
+              <table class="m-benchmark-table">
+                <thead>
+                  <tr><th data-i18n="ui.advanced.benchmark.engine">Движок</th><th data-i18n="ui.advanced.benchmark.frames">Кадры</th><th data-i18n="ui.advanced.benchmark.avg">Среднее, мс</th><th data-i18n="ui.advanced.benchmark.median">Медиана, мс</th><th data-i18n="ui.advanced.benchmark.fails">Сбои</th></tr>
+                </thead>
+                <tbody id="mOcrBenchmarkBody"></tbody>
+              </table>
+              <small class="field-note" id="mOcrBenchmarkNote"></small>
+            </div>
+            <small class="field-note" data-i18n="ui.advanced.benchmark.note">Снимает 30 кадров с текущего окна и прогоняет их через WinOCR и RapidOCR (DirectML). Итог: среднее/медиана времени на кадр для каждого движка.</small>
+          </div>
+          </div><!-- /tab ocr -->
+          <div class="m-advanced-panel" data-mtab-panel="tts" hidden>
+            <div class="m-advanced-block">
+              <span class="m-advanced-label" data-i18n="ui.advanced.soundcheck.label">Проверка звука</span>
+              <div class="m-advanced-actions">
+                <button id="mSoundCheckBtn" class="m-btn" type="button"
+                  title="Озвучить короткую тестовую фразу текущим голосом спутницы — проверка TTS-канала без запуска игры."
+                  data-i18n="ui.advanced.soundcheck.button">🔔 Проверить звук</button>
+              </div>
+              <small class="field-note" data-i18n="ui.advanced.soundcheck.note">Отправляет тестовую фразу в текущий TTS-канал (Через Агента / Напрямую). Режим должен быть отличен от «Выключить».</small>
+            </div>
+          </div><!-- /tab tts -->
+          <div class="m-advanced-panel" data-mtab-panel="companion" hidden>
+            <div class="m-advanced-block">
+              <span class="m-advanced-label" data-i18n="ui.advanced.dwell.label">Озвучивать после N секунд стабильного текста</span>
+              <div class="m-advanced-actions">
+                <input type="number" id="mDwellInput" class="m-number-input" min="1" max="120" step="1" value="10"
+                  title="Задержка перед озвучкой реплики в режиме Рассказчик: текст должен оставаться стабильным указанное число секунд."
+                  data-i18n-title="ui.advanced.dwell.input_title" />
+                <button id="mDwellSaveBtn" class="m-btn m-btn-primary" type="button" data-i18n="ui.button.save">Сохранить</button>
+              </div>
+              <small class="field-note" data-i18n="ui.advanced.dwell.note">Задержка (1–120 c) действует в режиме Рассказчик: реплика озвучивается, если продержалась на экране указанное время. Меньше — быстрее реакция, больше — пропускает мимолётный текст.</small>
+            </div>
+          <div class="m-advanced-block">
             <span class="m-advanced-label" data-i18n="ui.settings.prompt.title">Системный промпт спутницы (Режим Agent)</span>
             <textarea id="mAgentPromptInput" rows="6" readonly spellcheck="false"
               data-tip="База поведения и стиля речи агента-спутницы. Поле доступно только на чтение; чтобы изменить, нажмите «✏️ Редактировать»."
@@ -1060,6 +1127,13 @@
             </div>
             <small class="field-note" data-i18n="ui.settings.prompt.note">Изменения применяются к следующему циклу LLM без перезапуска.</small>
           </div>
+          </div><!-- /tab companion -->
+          <div class="m-advanced-panel" data-mtab-panel="misc" hidden>
+            <div class="m-advanced-block">
+              <span class="m-advanced-label" data-i18n="ui.advanced.misc.label">Диагностика</span>
+              <small class="field-note" data-i18n="ui.advanced.misc.note">Сквозной trace-лог (сеть, латенси, сбои захвата) включается тумблером «Трассировка» в шапке пульта. Файл лога: static/galgame_trace.log — открывается кнопкой 📂 в шапке.</small>
+            </div>
+          </div><!-- /tab misc -->
         </section>
 
         <footer class="m-footer">Project N.E.K.O • Galgame Plugin v1.1.0 • Режим быстрого захвата DXcam</footer>

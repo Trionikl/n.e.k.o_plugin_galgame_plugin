@@ -36,6 +36,7 @@ from .models import (
     STORE_READING_LLM_TIMEOUT_SECONDS,
     STORE_READING_RESEND_INTERVAL_SECONDS,
     STORE_READER_MODE,
+    STORE_NARRATOR_DWELL_MIN_SECONDS,
     STORE_NARRATOR_RESPOND_MIN_INTERVAL_SECONDS,
     STORE_TTS_OUTPUT_PIPELINE,
     STORE_WINOCR_LANG,
@@ -216,6 +217,21 @@ class GalgamePluginConfigService:
         self._plugin._persist.persist_config_override(
             STORE_NARRATOR_RESPOND_MIN_INTERVAL_SECONDS,
             max(0.0, float(min_interval_seconds)),
+        )
+
+    def persist_narrator_dwell(
+        self,
+        *,
+        dwell_min_seconds: float,
+    ) -> None:
+        """R7 (ТЗ 27.11.2026): «Озвучивать после N секунд стабильного текста».
+
+        Границы 1..120 сек; невалидное значение не проходит валидацию на
+        уровне entry, здесь дополнительный кламп для защиты хранилища.
+        """
+        self._plugin._persist.persist_config_override(
+            STORE_NARRATOR_DWELL_MIN_SECONDS,
+            min(120.0, max(1.0, float(dwell_min_seconds))),
         )
 
     def persist_llm_routing(

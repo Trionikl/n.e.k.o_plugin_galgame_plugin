@@ -4,6 +4,7 @@ import hashlib
 
 from .agent_prompt import _context_line_count
 from .trace_log import trace as _trace_log_write
+from .agent_scene_context import SCENE_DELTA_LLM_DIRECTIVE
 from .agent_shared import (
     Any,
     asyncio,
@@ -16,6 +17,56 @@ from .agent_shared import (
 
 
 class AgentSummaryMixin:
+    # R8/R9/D4 (ТЗ 27.11.2026): шаги конвейера «Сопровождение».
+    # Единая точка состояния: шаг, идентификатор реплики и исход каждого шага.
+    # Смена шага пишется в trace-лог ([PIPELINE]) и отражается в статусе UI
+    # (plugin_core._build_status_payload_async → companion_pipeline).
+    _COMPANION_PIPELINE_STEPS = (
+        "capture",      # захват кадра (DXcam)
+        "ocr",          # OCR-текст
+        "filter",       # фильтр шума и служебных маркеров
+        "stability",    # подтверждение стабильности (dwell N сек)
+        "llm_context",  # LLM-контекст (опционально)
+        "generation",   # генерация реплики/капсулы
+        "speak",        # озвучка (TTS)
+        "chat",         # запись в чат (push)
+    )
+
+    def _pipeline_mark(
+        self,
+        step: str,
+        *,
+        line_id: str = "",
+        outcome: str = "ok",
+    ) -> None:
+        """Отметить шаг конвейера сопровождения (R8/R9/D4).
+
+        Пишет строку [PIPELINE] «шаг | исход» только при реальной смене
+        (шаг, реплика или исход), чтобы лог отражал progression, а не тики.
+        """
+        state = getattr(self, "_companion_pipeline", None)
+        if not isinstance(state, dict):
+            state = {"step": "", "line_id": "", "outcome": "", "since_mono": 0.0}
+            self._companion_pipeline = state
+        if (
+            state.get("step") == step
+            and state.get("line_id") == line_id
+            and state.get("outcome") == outcome
+        ):
+            return
+        state["step"] = str(step)
+        state["line_id"] = str(line_id)
+        state["outcome"] = str(outcome)
+        state["since_mono"] = time.monotonic()
+        try:
+            _trace_log_write(
+                "PIPELINE",
+                f"шаг конвейера: {step} | исход={outcome}",
+                {"step": step, "line_id": line_id, "outcome": outcome},
+            )
+        except Exception:
+            pass
+
     def _remember_scene_capsule_source_alias(
         self,
         source_identity: str,
@@ -2313,15 +2364,23 @@ class AgentSummaryMixin:
                 getattr(cfg, "narrator_scene_delta_enabled", False)
             )
             if not scene_delta_enabled:
-                try:
-                    _trace_log_write(
-                        "AGENT",
-                        "scene_delta заблокирован: изоляция рассказчика "
-                        "(narrator_scene_delta_enabled=false)",
-                        {"mode": capsule_mode},
-                    )
-                except Exception:
-                    pass
+                # D4 (ТЗ 27.11.2026): блокировка пишется один раз на входе
+                # в режим, а не на каждую капсулу — раньше строка спамилась
+                # лог на каждую стабильную реплику (159 строк за сеанс).
+                if getattr(self, "_scene_delta_block_logged_mode", "") != capsule_mode:
+                    self._scene_delta_block_logged_mode = capsule_mode
+                    try:
+                        _trace_log_write(
+                            "AGENT",
+                            "scene_delta заблокирован: изоляция рассказчика "
+                            "(narrator_scene_delta_enabled=false)",
+                            {"mode": capsule_mode},
+                        )
+                    except Exception:
+                        pass
+                self._pipeline_mark(
+                    "generation", outcome="skipped_scene_delta_off"
+                )
                 return False
         # narrator: scene_delta — только контекст для LLM-ассистента
         # (ai_behavior="read" = passively ingested на следующий user-turn),
@@ -2333,6 +2392,33 @@ class AgentSummaryMixin:
                 "visibility": ["chat"],
                 "parts": [{"type": "text", "text": content}],
             }
+        # R8 (ТЗ 27.11.2026): один вход — максимум один выход. Идентичный
+        # контент не гонится по конвейеру повторно (в логе 27.11 одна и та же
+        # «замороженная» строка доставлялась 21 раз с интервалом 15–30 с).
+        # Фингерпринт включает route/scene: два разных маршрута с одинаковой
+        # сценой доставляются оба (изоляция капсул по route_id), а повтор
+        # одного и того же пуша в том же маршруте гасится. Гейт подчиняется
+        # штатному scene_summary_repeat_guard_enabled: при выключенном guard
+        # повторная доставка идентичного контента разрешена (без suppression).
+        if getattr(self, "_scene_summary_repeat_guard_enabled", True):
+            content_hash = hashlib.sha256(
+                f"{route_id}|{scene_id}|{content}".encode("utf-8")
+            ).hexdigest()[:16]
+            if content_hash == str(getattr(self, "_last_scene_delta_content_hash", "")):
+                try:
+                    _trace_log_write(
+                        "AGENT",
+                        "scene_delta пропущен: дубликат контента",
+                        {"content_hash": content_hash},
+                    )
+                except Exception:
+                    pass
+                self._pipeline_mark(
+                    "generation", line_id=content_hash, outcome="duplicate"
+                )
+                return False
+        else:
+            content_hash = ""
         submitted = await self._push_agent_message(
             shared,
             kind="scene_delta",
@@ -2345,13 +2431,21 @@ class AgentSummaryMixin:
                 "capsule_order": order,
                 "new_stable_line_count": target_line_count,
                 "new_choice_count": target_choice_count,
+                # R5 (ТЗ 27.11.2026): директива «Право на молчание» для LLM
+                # живёт в metadata, а не в контенте — в чат/TTS она не идёт.
+                "llm_directives": SCENE_DELTA_LLM_DIRECTIVE,
             },
             coalesce_key=self._scene_capsule_coalesce_key(boundary_key),
             freshness_check=freshness_check,
             **scene_push_kwargs,
         )
         if not submitted:
+            # R8 (ТЗ 27.11.2026): фингерпринт запоминается ТОЛЬКО при
+            # фактической доставке — неудачный пуш (backpressure/transport)
+            # остаётся ретраебельным, иначе дедуп навсегда поглотит реплику.
             return False
+        self._last_scene_delta_content_hash = content_hash
+        self._pipeline_mark("chat", line_id=content_hash, outcome="delivered")
         stale_after_submission = not freshness_check()
         ledger = self._scene_capsule_delivery_ledger.setdefault(
             boundary_key,

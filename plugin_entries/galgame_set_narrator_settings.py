@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+from typing import Any
+
 from ._common import (
     Err,
     Ok,
@@ -41,28 +43,79 @@ class _GalgameSetNarratorSettingsMixin:
                     "minimum": 0.0,
                     "maximum": 3600.0,
                 },
+                # R7 (ТЗ 27.11.2026): «Озвучивать после N секунд стабильного
+                # текста». Дефолт 10, границы 1..120; нечисловое отклоняется.
+                "dwell_min_seconds": {
+                    "type": "number",
+                    "minimum": 1.0,
+                    "maximum": 120.0,
+                },
             },
-            "required": ["min_interval_seconds"],
         },
         llm_result_fields=["summary"],
     )
     async def galgame_set_narrator_settings(
         self,
-        min_interval_seconds: float = 0.0,
+        min_interval_seconds: float | None = None,
+        dwell_min_seconds: float | None = None,
         **_,
     ):
         if self._cfg is None:
             return Err(SdkError(self._not_configured_message()))
 
-        parsed, error = _coerce_float(min_interval_seconds, 0.0, 0.0, 3600.0)
-        if error is not None:
-            return Err(SdkError(f"min_interval_seconds: {error}"))
-        parsed = round(parsed, 1)
+        # min_interval_seconds опционален: None → оставить текущее значение
+        # (UI может менять только dwell). Явное число — прежняя логика.
+        if min_interval_seconds is None:
+            parsed = float(
+                getattr(
+                    self._cfg.narrator,
+                    "narrator_respond_min_interval_seconds",
+                    0.0,
+                )
+                or 0.0
+            )
+        else:
+            parsed, error = _coerce_float(min_interval_seconds, 0.0, 0.0, 3600.0)
+            if error is not None:
+                return Err(SdkError(f"min_interval_seconds: {error}"))
+            parsed = round(parsed, 1)
+
+        # R7 (ТЗ 27.11.2026): dwell — «Озвучивать после N секунд стабильного
+        # текста». Принимаются и строка, и число; запятая как разделитель
+        # дробной части; границы 1..120; нечисловое — отклоняется с сообщением.
+        parsed_dwell: float | None = None
+        if dwell_min_seconds is not None:
+            try:
+                parsed_dwell = float(
+                    str(dwell_min_seconds).strip().replace(",", ".")
+                )
+            except (TypeError, ValueError):
+                return Err(
+                    SdkError(
+                        "dwell_min_seconds: нечисловое значение отклонено "
+                        "(ожидается число секунд от 1 до 120)"
+                    )
+                )
+            if not (1.0 <= parsed_dwell <= 120.0):
+                return Err(
+                    SdkError(
+                        "dwell_min_seconds: значение вне границ 1..120 сек"
+                    )
+                )
+            parsed_dwell = round(parsed_dwell, 1)
 
         old = float(
             getattr(
                 self._cfg.narrator,
                 "narrator_respond_min_interval_seconds",
+                0.0,
+            )
+            or 0.0
+        )
+        old_dwell = float(
+            getattr(
+                self._cfg.narrator,
+                "narrator_dwell_min_seconds",
                 0.0,
             )
             or 0.0
@@ -79,20 +132,40 @@ class _GalgameSetNarratorSettingsMixin:
                 self._cfg.narrator.narrator_respond_min_interval_seconds = old
                 return Err(SdkError(f"persist narrator settings failed: {exc}"))
 
+        if parsed_dwell is not None and parsed_dwell != old_dwell:
+            self._cfg.narrator.narrator_dwell_min_seconds = parsed_dwell
+            try:
+                self._config_service.persist_narrator_dwell(
+                    dwell_min_seconds=parsed_dwell
+                )
+            except Exception as exc:
+                self._cfg.narrator.narrator_dwell_min_seconds = old_dwell
+                return Err(SdkError(f"persist narrator dwell failed: {exc}"))
+
         try:
             _trace_log_write(
                 "UI",
                 "Изменена частота ответов агента",
-                {"old_seconds": old, "new_seconds": parsed},
+                {
+                    "old_seconds": old,
+                    "new_seconds": parsed,
+                    "dwell_min_seconds": (
+                        parsed_dwell if parsed_dwell is not None else old_dwell
+                    ),
+                },
             )
         except Exception:
             pass
-        return Ok(
-            {
-                "narrator_respond_min_interval_seconds": parsed,
-                "summary": (
-                    f"narrator respond min interval: "
-                    f"{'каждая реплика' if parsed <= 0 else f'{parsed:g} сек'}"
-                ),
-            }
-        )
+        result_payload: dict[str, Any] = {
+            "narrator_respond_min_interval_seconds": parsed,
+            "summary": (
+                f"narrator respond min interval: "
+                f"{'каждая реплика' if parsed <= 0 else f'{parsed:g} сек'}"
+            ),
+        }
+        if parsed_dwell is not None:
+            result_payload["narrator_dwell_min_seconds"] = parsed_dwell
+            result_payload["summary"] += (
+                f" | dwell: озвучивать после {parsed_dwell:g} сек стабильного текста"
+            )
+        return Ok(result_payload)

@@ -61,6 +61,8 @@ STORE_PURE_MENU_GATE_STOPWORDS_EN = "pure_menu_gate_stopwords_en"
 STORE_PURE_MENU_GATE_MAX_LINES = "pure_menu_gate_max_lines"
 STORE_PURE_MENU_GATE_MIN_MATCH_RATIO = "pure_menu_gate_min_match_ratio"
 STORE_OCR_FULL_FRAME_ENABLED = "ocr_reader_full_frame_enabled"
+# R7 (ТЗ 27.11.2026): «Озвучивать после N секунд стабильного текста».
+STORE_NARRATOR_DWELL_MIN_SECONDS = "narrator_dwell_min_seconds"
 STORE_KEYS = (
     STORE_BOUND_GAME_ID,
     STORE_MODE,
@@ -118,4 +120,5 @@ STORE_KEYS = (
     STORE_PURE_MENU_GATE_MAX_LINES,
     STORE_PURE_MENU_GATE_MIN_MATCH_RATIO,
     STORE_OCR_FULL_FRAME_ENABLED,
+    STORE_NARRATOR_DWELL_MIN_SECONDS,
 )

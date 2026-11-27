@@ -156,23 +156,11 @@ class _GalgameSetPlaybackModeMixin:
         if len(step_errors) == 3:
             return Err(SdkError("; ".join(step_errors)))
 
-        # Саунд-чек (ТЗ): при включении сопровождения/рассказчика короткая
-        # приветственная фраза в TTS — пользователь сразу оценивает громкость
-        # в динамиках. Best-effort: сбой озвучки не влияет на результат.
-        if normalized in {"companion", "narrator"} and not step_errors:
-            agent = getattr(self, "_game_agent", None)
-            play_sound_check = getattr(agent, "play_sound_check_phrase", None)
-            if callable(play_sound_check):
-                phrase = (
-                    "Сопровождение активно"
-                    if normalized == "companion"
-                    else "Рассказчик готов"
-                )
-                try:
-                    play_sound_check(phrase)
-                except Exception:
-                    pass
-
+        # D1 (ТЗ 27.11.2026): саунд-чек больше НЕ запускается автоматически
+        # при смене режима — только по явному действию пользователя через
+        # entry galgame_sound_check (кнопка «Проверить звук» на вкладке
+        # «Озвучка»). Двойные фразы «phrase queued» с разницей в секунду
+        # при переключении режимов исключены.
         result: dict[str, Any] = {
             "playback": normalized,
             "mode": mode,

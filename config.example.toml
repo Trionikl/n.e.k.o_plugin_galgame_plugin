@@ -31,7 +31,9 @@ include_speaker = true
 # Слой 1 (физика времени чтения): реплика отвечает только если прожила
 # на экране >= dwell_min_seconds; замена строки быстрее skip_gap_seconds
 # = перемотка (Skip/Ctrl) — молчание без LLM.
-dwell_min_seconds = 2.5
+# R7 (ТЗ 27.11.2026): дефолт поднят 2.5 -> 10 c — читается как человек,
+# короткие вспышки текста (уроны, эффекты) не озвучиваются.
+dwell_min_seconds = 10.0
 skip_gap_seconds = 2.0
 # Слой 2 (вероятностное внимание): DEEP/GLANCE/IGNORE с паузой усталости.
 attention_gate_enabled = true

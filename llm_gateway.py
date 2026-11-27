@@ -63,6 +63,7 @@ class LLMGateway:
         self._semaphore_limit = 0
         self._semaphore_acquired = 0
         self._inflight: dict[str, asyncio.Task[dict[str, Any]]] = {}
+        self._summarize_lock: asyncio.Lock | None = None
         self._cache: OrderedDict[str, tuple[float, dict[str, Any], dict[str, Any]]] = OrderedDict()
         self._near_match_cache: OrderedDict[
             str,
@@ -185,6 +186,11 @@ class LLMGateway:
             self._clear_loop_bound_state()
         self._runtime_loop = loop
         self._lock = asyncio.Lock()
+        # D3 (ТЗ 27.11.2026): однозадачный планировщик summarize_scene —
+        # парные инференсы «в одну секунду» (log 27.11: 16:19:21.679/16:19:22.260
+        # и 16:22:00.098/16:22:00.242) исключены: второй вызов ждёт первый
+        # и забирает результат из кэша.
+        self._summarize_lock: asyncio.Lock | None = asyncio.Lock()
         self._semaphore = asyncio.Semaphore(limit)
         self._semaphore_limit = limit
         self._semaphore_acquired = 0
@@ -197,6 +203,7 @@ class LLMGateway:
         self._semaphore = None
         self._semaphore_limit = 0
         self._semaphore_acquired = 0
+        self._summarize_lock = None
 
     def _max_in_flight(self) -> int:
         try:
@@ -251,6 +258,23 @@ class LLMGateway:
         )
 
     async def summarize_scene(self, context: dict[str, Any]) -> dict[str, Any]:
+        # D3 (ТЗ 27.11.2026): сериализация — второй параллельный вызов ждёт
+        # первый; после его завершения результат берётся из кэша
+        # (llm_scene_summary_cache_ttl_seconds), сетевого вызова не будет.
+        # Внешние ожидания ограничены таймаутом вызывающей стороны
+        # (_OBSERVE_SUMMARY_TIMEOUT_SECONDS) — дедлок невозможен.
+        summarize_lock = getattr(self, "_summarize_lock", None)
+        if summarize_lock is not None:
+            async with summarize_lock:
+                return await self._invoke_cached(
+                    operation="summarize_scene",
+                    context=context,
+                    validate=self._validate_summarize_result,
+                    degraded=lambda diagnostic: build_summarize_degraded_result(
+                        context,
+                        diagnostic=diagnostic,
+                    ),
+                )
         return await self._invoke_cached(
             operation="summarize_scene",
             context=context,

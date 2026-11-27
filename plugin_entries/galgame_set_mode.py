@@ -259,21 +259,10 @@ class _GalgameSetModeMixin:
                 self._fast_loop_auto_enabled = False
                 await self._cancel_ocr_fast_loop()
 
-        # Саунд-чек (ТЗ): при включении активного режима — короткая тестовая
-        # фраза в TTS (оценка громкости сразу после включения). Best-effort.
-        if mode in {"companion", "narrator"} and mode != old_mode:
-            agent = getattr(self, "_game_agent", None)
-            play_sound_check = getattr(agent, "play_sound_check_phrase", None)
-            if callable(play_sound_check):
-                phrase = (
-                    "Сопровождение активно"
-                    if mode == "companion"
-                    else "Рассказчик готов"
-                )
-                try:
-                    play_sound_check(phrase)
-                except Exception:
-                    pass
+        # D1 (ТЗ 27.11.2026): саунд-чек больше НЕ запускается автоматически
+        # при смене режима — только по явному действию пользователя через
+        # entry galgame_sound_check. Двойные «phrase queued» при переключении
+        # (log 27.11: 16:18:15.308 и 16:18:16.437) исключены.
 
         if self._game_agent is not None and not mode_allows_agent_actuation(mode):
             try:

@@ -583,6 +583,14 @@ class PollMixin:
                 started_session = True
                 try:
                     from .trace_log import trace as _trace_log_write
+                    # R7 (ТЗ 27.11.2026): текущее значение N (секунд
+                    # стабильного текста до озвучки) пишется в трейс при
+                    # старте сессии OCR. OCR-менеджер не знает конфиг
+                    # нарратора — значение прокидывается плагином через
+                    # атрибут _narrator_dwell_trace_value (plugin_core).
+                    dwell_value = getattr(
+                        self, "_narrator_dwell_trace_value", None
+                    )
                     _trace_log_write(
                         "AGENT",
                         "Старт новой сессии OCR/игры",
@@ -591,6 +599,7 @@ class PollMixin:
                             "game_id": str(getattr(self._writer, "game_id", "") or ""),
                             "process": str(getattr(target, "process_name", "") or ""),
                             "title": str(getattr(target, "title", "") or "")[:80],
+                            "narrator_dwell_min_seconds": dwell_value,
                         },
                     )
                 except Exception:

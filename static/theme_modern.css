@@ -400,6 +400,114 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* ─── ТЗ R6: табы расширенных настроек пульта 70/30 ─────────────────── */
+.m-advanced-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+}
+.m-tab-btn {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 12px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.m-tab-btn:hover {
+  color: var(--text-header);
+  border-color: var(--accent);
+}
+.m-tab-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+.m-advanced-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.m-advanced-panel[hidden] {
+  display: none;
+}
+
+/* ─── ТЗ R7: числовое поле dwell + валидация ────────────────────────── */
+.m-number-input {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-header);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  padding: 6px 10px;
+  width: 90px;
+}
+.m-number-input:disabled {
+  opacity: 0.6;
+}
+.m-number-input-invalid {
+  border-color: #e5534b !important;
+  box-shadow: 0 0 0 1px #e5534b;
+}
+
+/* ─── ТЗ R9: статус шага конвейера сопровождения под степпером ──────── */
+.m-pipeline-status {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-card);
+  transition: color 0.2s ease, border-color 0.2s ease;
+}
+.m-pipeline-status[data-state='busy'] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.m-pipeline-status[data-state='done'] {
+  color: #3fb950;
+  border-color: #2ea043;
+}
+.m-pipeline-status[data-state='error'] {
+  color: #e5534b;
+  border-color: #e5534b;
+}
+.m-pipeline-status[data-state='paused'] {
+  color: #d29922;
+  border-color: #9e6a03;
+}
+
+/* ─── ТЗ R1: таблица результатов бенчмарка OCR ───────────────────────── */
+.m-benchmark-result {
+  width: 100%;
+  margin-top: 8px;
+}
+.m-benchmark-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  color: var(--text-header);
+}
+.m-benchmark-table th,
+.m-benchmark-table td {
+  border: 1px solid var(--border);
+  padding: 4px 8px;
+  text-align: left;
+}
+.m-benchmark-table th {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
 #mAgentPromptInput,
 .m-advanced textarea {
   background: var(--bg-card);

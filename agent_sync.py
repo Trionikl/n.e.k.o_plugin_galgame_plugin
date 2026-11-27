@@ -11,6 +11,26 @@ from .agent_shared import (
 )
 
 
+def _content_is_service_marker(content: str) -> bool:
+    """R5 (ТЗ 27.11.2026): служебный маркер [PASS]/усечённая инструкция.
+
+    Распознаёт маркер в скобках («[PASS]», «[ pass ]») в любом регистре
+    и усечённые варианты служебной инструкции «Право на молчание…»,
+    попадавшие в контент scene_delta при обрезке пуша. Такие строки —
+    не реплики: в чат и очередь TTS не доставляются. Голое слово «pass»
+    без скобок НЕ фильтруется: оно бывает легитимным текстом игры.
+    """
+    text = " ".join(str(content or "").split())
+    if not text:
+        return False
+    compact = text.lower().replace(" ", "")
+    if "[pass]" in compact:
+        return True
+    if "правонамолчание" in compact:
+        return True
+    return False
+
+
 class AgentSyncMixin:
     @property
     def _recent_pushes(self) -> list[dict[str, Any]]:
@@ -373,6 +393,21 @@ class AgentSyncMixin:
         parts: list[dict[str, Any]] | None = None,
     ) -> bool:
         if not content:
+            return False
+        # R5 (ТЗ 27.11.2026): фильтр служебных маркеров на входе конвейера
+        # companion — до шага LLM, до шага TTS и до записи в чат. Отфильтрованное
+        # сообщение не занимает слот «последнее сказанное» и не подавляет
+        # последующие реплики (просто не ставится в очередь).
+        if kind == "scene_delta" and _content_is_service_marker(content):
+            try:
+                from .trace_log import trace as _trace_log_write
+                _trace_log_write(
+                    "AGENT",
+                    "scene_delta отфильтрован: служебный маркер",
+                    {"reason": "pass_marker", "chars": len(content)},
+                )
+            except Exception:
+                pass
             return False
         if callable(freshness_check) and not freshness_check():
             return False

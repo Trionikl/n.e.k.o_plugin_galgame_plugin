@@ -733,6 +733,15 @@ class OcrReaderManager(
         old_vision_key = self._vision_classifier_config_key(self._config)
         self._config = config
         self._runtime.enabled = config.ocr_reader_enabled
+        # R7 (ТЗ 27.11.2026): значение N «Озвучивать после N секунд
+        # стабильного текста» для трейс-строки при старте сессии OCR.
+        try:
+            self._narrator_dwell_trace_value = round(
+                float(getattr(config.narrator, "narrator_dwell_min_seconds", 0.0) or 0.0),
+                1,
+            )
+        except (TypeError, ValueError):
+            pass
         if old_vision_key != self._vision_classifier_config_key(config):
             self._release_vision_classifier(
                 detail=(

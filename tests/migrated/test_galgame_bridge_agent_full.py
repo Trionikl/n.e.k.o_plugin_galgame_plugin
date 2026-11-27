@@ -7267,9 +7267,18 @@ async def test_scene_summary_prompt_forbids_recent_sentence_and_question_ending_
     await _drain_agent_summary_tasks(agent)
 
     content = str(ctx.pushed_messages[-1]["content"])
-    assert "Отвечай только на «Объект ответа»" in content
-    assert "непрерывный контекст — фон для понимания" in content
+    # R5 (ТЗ 27.11.2026): LLM-инструкция «Отвечай только на "Объект ответа"…»
+    # удалена из контента капсулы — она попадала в чат и TTS. Директива живёт
+    # в metadata пуша ("llm_directives"), правило продублировано в системном
+    # промпте спутницы. Здесь проверяем, что контент чистый, а директива
+    # присутствует в metadata.
+    assert "Отвечай только на «Объект ответа»" not in content
+    assert "непрерывный контекст — фон для понимания" not in content
     assert "Накопленный сюжетный фон" not in content
+    metadata = dict(ctx.pushed_messages[-1].get("metadata") or {})
+    assert "Отвечай только на «Объект ответа»" in str(
+        metadata.get("llm_directives") or ""
+    )
 
 
 @pytest.mark.asyncio

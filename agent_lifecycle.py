@@ -409,6 +409,35 @@ class AgentLifecycleMixin:
             scene_id = str(entry.get("scene_id") or "")
             if not text:
                 return
+        # D3 (ТЗ 27.11.2026): один владелец реплики. Когда активен нарратор
+        # (enabled и pipeline != off), SmartReading НЕ запускает свой LLM-
+        # инференс narrate_line: его TTS-стадия (on_chunk) — заглушка без
+        # звука (фиксация чанков только в трейс), а реплику уже ведёт
+        # нарратор. Парные «LLM-инференс старт» в одну секунду (трейс-лог
+        # 27.11: 16:19:21.679/16:19:22.260, 16:22:00.098/16:22:00.242)
+        # исключены. Лог пишется один раз на новую реплику, не на тик.
+        narrator_cfg_enabled = (
+            bool(getattr(cfg, "narrator_enabled", True)) if cfg is not None else True
+        )
+        narrator_pipeline = (
+            str(getattr(cfg, "tts_output_pipeline", "agent") or "agent").strip().lower()
+            if cfg is not None
+            else "agent"
+        )
+        if narrator_cfg_enabled and narrator_pipeline != "off":
+            if text != str(getattr(self, "_smart_reading_gate_last_text", "")):
+                self._smart_reading_gate_last_text = text
+                try:
+                    from .trace_log import trace as _trace_log_write
+                    _trace_log_write(
+                        "SMART_READING",
+                        "smart_reading: пропуск — реплику ведёт нарратор "
+                        "(D3: один владелец на реплику)",
+                        {"mode": mode, "pipeline": narrator_pipeline},
+                    )
+                except Exception:
+                    pass
+            return
         screen_type = ""
         try:
             ocr_runtime = shared.get("ocr_reader_runtime")
@@ -898,6 +927,12 @@ class AgentLifecycleMixin:
             self._pending_strategy = None
             self._advance_retry_budget.clear()
             self._ocr_hold_release_budget.clear()
+
+        # D4/R8 (ТЗ 27.11.2026): сброс однократного лога блокировки scene_delta
+        # и дедупа контента — новый режим = новая запись «заблокирован» и
+        # чистый слот «последнего доставленного контента».
+        self._scene_delta_block_logged_mode = ""
+        self._last_scene_delta_content_hash = ""
 
     async def _interrupt_current(self) -> None:
         await self._reset_runtime_state(cancel_host_task=True, clear_retry=True)

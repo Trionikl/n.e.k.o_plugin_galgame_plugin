@@ -120,6 +120,7 @@ from .models import (
     STORE_READING_RESEND_INTERVAL_SECONDS,
     STORE_READER_MODE,
     STORE_SESSION_ID,
+    STORE_NARRATOR_DWELL_MIN_SECONDS,
     STORE_NARRATOR_RESPOND_MIN_INTERVAL_SECONDS,
     STORE_TRACE_LOGGING_ENABLED,
     STORE_TTS_OUTPUT_PIPELINE,
@@ -206,6 +207,8 @@ from .plugin_entries.galgame_set_rapidocr_lang import _GalgameSetRapidocrLangMix
 from .plugin_entries.galgame_set_winocr_lang import _GalgameSetWinocrLangMixin
 from .plugin_entries.galgame_set_reading_debounce import _GalgameSetReadingDebounceMixin
 from .plugin_entries.galgame_set_tts_pipeline import _GalgameSetTtsPipelineMixin
+from .plugin_entries.galgame_sound_check import _GalgameSoundCheckMixin
+from .plugin_entries.galgame_ocr_benchmark import _GalgameOcrBenchmarkMixin
 from .plugin_entries.galgame_suggest_choice import _GalgameSuggestChoiceMixin
 from .plugin_entries.galgame_summarize_scene import _GalgameSummarizeSceneMixin
 from .plugin_entries.galgame_train_ocr_screen_awareness_model import _GalgameTrainOcrScreenAwarenessModelMixin
@@ -362,6 +365,8 @@ class GalgamePlugin(
     _GalgameSetWinocrLangMixin,
     _GalgameSetReadingDebounceMixin,
     _GalgameSetTtsPipelineMixin,
+    _GalgameSoundCheckMixin,
+    _GalgameOcrBenchmarkMixin,
     _GalgameSuggestChoiceMixin,
     _GalgameSummarizeSceneMixin,
     _GalgameTrainOcrScreenAwarenessModelMixin,
@@ -432,6 +437,8 @@ class GalgamePlugin(
         self._fast_loop_auto_enabled = False
         self._fast_loop_consecutive_errors = 0
         self._ocr_reader_tick_lock = threading.Lock()
+        # R1 (ТЗ 27.11.2026): защита от параллельного запуска бенчмарка OCR.
+        self._ocr_benchmark_running = False
         self._ocr_poll_duration_samples: deque[float] = deque(maxlen=_LATENCY_SAMPLE_LIMIT)
         self._bridge_poll_duration_samples: deque[float] = deque(maxlen=_LATENCY_SAMPLE_LIMIT)
         self._ocr_auto_degrade_reason = ""
@@ -3064,6 +3071,20 @@ class GalgamePlugin(
             except (TypeError, ValueError):
                 pass
 
+        # R7 (ТЗ 27.11.2026): «Озвучивать после N секунд стабильного текста».
+        # Дефолт 10, границы 1..120; нечисловое значение отклоняется (поле
+        # останется на предыдущем значении).
+        value = overrides.get(STORE_NARRATOR_DWELL_MIN_SECONDS)
+        if value is not None:
+            try:
+                parsed_dwell = float(str(value).strip().replace(",", "."))
+            except (TypeError, ValueError):
+                parsed_dwell = None
+            if parsed_dwell is not None:
+                self._cfg.narrator.narrator_dwell_min_seconds = min(
+                    120.0, max(1.0, parsed_dwell)
+                )
+
         value = overrides.get(STORE_LLM_SLOT1_PROVIDER)
         if value is not None:
             self._cfg.llm_routing.llm_slot1_provider = value
@@ -3401,6 +3422,30 @@ class GalgamePlugin(
                 payload["pure_menu_gate"] = self._pure_menu_gate_payload()
                 payload["smart_reading"] = self._smart_reading_payload()
                 payload["llm_routing"] = self._llm_routing_payload()
+                # R9 (ТЗ 27.11.2026): явный шаг конвейера сопровождения для
+                # Live-монитора UI; R7: текущие narrator-настройки для полей.
+                pause_kind = str(
+                    payload.get("agent_pause_kind") or ""
+                ).strip().lower()
+                payload["companion_pipeline"] = self._companion_pipeline_payload(
+                    paused=pause_kind not in {"", "none"}
+                )
+                payload["narrator_respond_min_interval_seconds"] = float(
+                    getattr(
+                        self._cfg.narrator,
+                        "narrator_respond_min_interval_seconds",
+                        0.0,
+                    )
+                    or 0.0
+                )
+                payload["narrator_dwell_min_seconds"] = float(
+                    getattr(
+                        self._cfg.narrator,
+                        "narrator_dwell_min_seconds",
+                        0.0,
+                    )
+                    or 0.0
+                )
             except Exception as exc:
                 _log_plugin_noncritical(
                     self.logger,
@@ -3409,6 +3454,37 @@ class GalgamePlugin(
                     exc,
                 )
         return to_msgpack_safe(payload)
+
+    def _companion_pipeline_payload(self, *, paused: bool = False) -> dict[str, Any]:
+        """R9 (ТЗ 27.11.2026): снапшот текущего шага конвейера сопровождения.
+
+        Возвращает MessagePack-безопасный словарь (только примитивы): текущий
+        шаг, outcome, line_id и необязательный detail (например, секунды
+        стабильности). ``paused`` отражает паузу сопровождения (окно не в
+        фокусе / ручная пауза) для подсказки в Live-мониторе.
+        """
+        snapshot: dict[str, Any] = {
+            "step": "",
+            "line_id": "",
+            "outcome": "",
+            "detail": "",
+            "paused": bool(paused),
+        }
+        agent = self._game_agent
+        if agent is not None:
+            try:
+                raw = getattr(agent, "_companion_pipeline", None)
+                if isinstance(raw, dict):
+                    snapshot["step"] = str(raw.get("step") or "")
+                    snapshot["line_id"] = str(raw.get("line_id") or "")
+                    snapshot["outcome"] = str(raw.get("outcome") or "")
+                    detail = raw.get("detail")
+                    snapshot["detail"] = (
+                        "" if detail is None else str(detail)
+                    )
+            except Exception:
+                pass
+        return snapshot
 
     def _build_pipeline_latencies(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Задержки сквозного пайплайна OCR → LLM → TTS для Live-монитора UI.

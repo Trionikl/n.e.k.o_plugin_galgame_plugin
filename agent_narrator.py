@@ -175,12 +175,27 @@ class GalgameNarratorMixin:
             cfg = getattr(plugin, "_cfg", None) if plugin is not None else None
         if cfg is None:
             return {}
+        # R7 (ТЗ 27.11.2026): N секунд стабильного текста (dwell) задаётся
+        # в настройках «Сопровождение» (дефолт 10, границы 1..120 — кламп
+        # на входе в persist/override, здесь только чтение; 0 = гейт выключен,
+        # как и раньше — детерминизм тестов).
+        dwell_seconds = max(
+            0.0, float(getattr(cfg, "narrator_dwell_min_seconds", 0.0) or 0.0)
+        )
+        # R2 (ТЗ 27.11.2026): дедлайн жизни реплики не должен убивать её
+        # раньше dwell-таймера — иначе при N >= 12 реплика протухала до
+        # озвучки («dropped: stale»). drop_after >= dwell + 2 c.
+        drop_after_seconds = float(
+            getattr(cfg, "narrator_drop_after_seconds", 12.0) or 12.0
+        )
+        if dwell_seconds > 0.0:
+            drop_after_seconds = max(drop_after_seconds, dwell_seconds + 2.0)
         return {
             "enabled": bool(getattr(cfg, "narrator_enabled", True)),
             "pipeline": str(getattr(cfg, "tts_output_pipeline", "agent") or "agent").strip().lower(),
             "max_lines": int(getattr(cfg, "narrator_max_lines_per_push", 3) or 3),
             "max_chars": int(getattr(cfg, "narrator_max_chars", 240) or 240),
-            "drop_after": float(getattr(cfg, "narrator_drop_after_seconds", 12.0) or 12.0),
+            "drop_after": drop_after_seconds,
             "include_speaker": bool(getattr(cfg, "narrator_include_speaker", True)),
             "direct_audio": bool(getattr(cfg, "narrator_direct_audio_enabled", False)),
             "tts_model": str(getattr(cfg, "narrator_tts_model", "gemini-2.5-flash-preview-tts") or ""),
@@ -200,9 +215,7 @@ class GalgameNarratorMixin:
             # Слой 1 (dwell) и Слой 2 (вероятностное внимание).
             # Дефолты кода — OFF (детерминизм тестов/легких окружений);
             # прод-включение — секция [narrator] в plugin.toml.
-            "dwell_min_seconds": float(
-                getattr(cfg, "narrator_dwell_min_seconds", 0.0) or 0.0
-            ),
+            "dwell_min_seconds": dwell_seconds,
             "skip_gap_seconds": float(
                 getattr(cfg, "narrator_skip_gap_seconds", 2.0) or 0.0
             ),
@@ -261,12 +274,25 @@ class GalgameNarratorMixin:
         """
         mode = str(shared.get("mode") or "").strip().lower()
         if mode not in _NARRATOR_ALLOWED_MODES:
+            # R2 (ТЗ 27.11.2026): «тихий» выход больше не молчит — иначе
+            # причину тишины в режиме рассказчика невозможно диагностировать
+            # по трейс-логу (сеанс 27.11: 4,5 минуты без единого следа).
+            self._narrator_trace(
+                f"skip: mode_not_allowed mode={mode or '(empty)'} "
+                f"lines={len(lines)} (дозволены: {sorted(_NARRATOR_ALLOWED_MODES)})"
+            )
             return
         conf = self._narrator_config()
         if not conf.get("enabled", True):
+            self._narrator_trace(
+                f"skip: narrator_disabled lines={len(lines)} mode={mode}"
+            )
             return
         pipeline = conf.get("pipeline", "agent")
         if pipeline == "off":
+            self._narrator_trace(
+                f"skip: pipeline_off lines={len(lines)} mode={mode}"
+            )
             return
 
         dwell_seconds = max(0.0, float(conf.get("dwell_min_seconds", 0.0) or 0.0))
@@ -573,6 +599,13 @@ class GalgameNarratorMixin:
                 "llm_ms": 0.0,
             }
             if not quiet:
+                # R9/D4 (ТЗ 27.11.2026): шаг «speak» конвейера отражается в
+                # индикаторе UI и трейс-логе до вызова TTS.
+                self._pipeline_mark(
+                    "speak",
+                    line_id=hashlib.sha256(clean.encode("utf-8")).hexdigest()[:16],
+                    outcome="tts_started",
+                )
                 speak_fn = getattr(self, "_narrator_direct_tts_speak", None)
                 if not callable(speak_fn):
                     speak_fn = _narrator_direct_tts_speak
@@ -592,6 +625,11 @@ class GalgameNarratorMixin:
                     ok, detail = False, f"{type(exc).__name__}: {exc}"
                 metadata["tts_status"] = "sent" if ok else "failed"
                 metadata["tts_detail"] = str(detail or "")[:200]
+                self._pipeline_mark(
+                    "speak",
+                    line_id=hashlib.sha256(clean.encode("utf-8")).hexdigest()[:16],
+                    outcome="tts_ok" if ok else "tts_failed",
+                )
                 raw_tts_ms = (detail or {}).get("tts_ms") if isinstance(detail, dict) else None
                 if isinstance(raw_tts_ms, (int, float)) and not isinstance(raw_tts_ms, bool) and raw_tts_ms >= 0:
                     metadata["tts_ms"] = round(float(raw_tts_ms), 1)
@@ -620,6 +658,9 @@ class GalgameNarratorMixin:
         # сначала очищает UI-мусор и переводит EN→RU; пустая наррация = «в кадре
         # только шум» — событие не шлём.
         clean_narration = combined_core
+        # D2 (ТЗ 27.11.2026): деградация/сбой LLM-фильтра — сырой OCR-текст
+        # не уходит в озвучку и не провоцирует ответ хоста; только субтитры.
+        narration_degraded = False
         gateway = getattr(self, "_llm_gateway", None)
         narrate = getattr(gateway, "narrate_line", None) if gateway is not None else None
         if callable(narrate):
@@ -678,18 +719,27 @@ class GalgameNarratorMixin:
                         data={"input_text": _narrator_bounded_text(combined_core, 240)},
                     )
                     return
+                narration_degraded = bool(degraded)
                 if degraded:
+                    # D2 (ТЗ 27.11.2026): деградировавший вызов не пробрасывает
+                    # сырой текст в озвучку — пуш пойдёт с ai_behavior="read"
+                    # (только субтитры в чат, без TTS и без ответа хоста).
                     self._narrator_trace(
                         "agent pipeline: narrate_line degraded to raw lines "
-                        "(LLM unavailable); using raw dialogue as fallback"
+                        "(LLM unavailable); push как субтитры БЕЗ TTS "
+                        "(ai_behavior=read)"
                     )
             except asyncio.TimeoutError:
+                narration_degraded = True
                 self._narrator_warning(
-                    "narrate_line timed out; falling back to raw OCR text"
+                    "narrate_line timed out; falling back to raw OCR text "
+                    "(D2: push без TTS, ai_behavior=read)"
                 )
             except Exception as exc:
+                narration_degraded = True
                 self._narrator_warning(
-                    f"narrate_line failed: {type(exc).__name__}: {exc}"
+                    f"narrate_line failed: {type(exc).__name__}: {exc} "
+                    "(D2: push без TTS, ai_behavior=read)"
                 )
         else:
             self._narrator_trace(
@@ -721,9 +771,13 @@ class GalgameNarratorMixin:
                 "context_type": "galgame_narration",
                 "tts_pipeline": pipeline,
                 "narration_quiet": quiet,
+                "narration_degraded": narration_degraded,
                 "llm_ms": llm_ms,
             },
-            ai_behavior="respond" if not quiet else "read",
+            # D2 (ТЗ 27.11.2026): деградировавшая/тихая наррация идёт в чат
+            # как субтитры (ai_behavior="read") — хост не озвучивает и не
+            # отвечает на сырой текст.
+            ai_behavior="read" if (quiet or narration_degraded) else "respond",
         )
         self._narrator_last_respond_at = asyncio.get_running_loop().time()
         self._narrator_trace(
