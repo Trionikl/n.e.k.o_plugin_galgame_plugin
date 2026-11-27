@@ -25,9 +25,17 @@
 .theme-split-70 #mainView {
   grid-template-columns: 1fr;
 }
+/* ВАЖНО: overflow обязан быть visible (не auto/hidden).
+   #modernSplitLayout с overflow:auto превращается в отдельный
+   scroll-контейнер МЕЖДУ sticky-колонкой и реальным скроллом body.
+   У него нет фиксированной высоты (min-height:100vh + растёт по
+   контенту), поэтому он сам не скроллится — и position:sticky
+   «запирается» в нём, не привязываясь к прокрутке страницы:
+   справа при скролле образуется пустая область. С visible sticky
+   привязывается к ближайшему настоящему скроллу (body). */
 #mainView > #modernSplitLayout {
   min-height: 0;
-  overflow: auto;
+  overflow: visible;
 }
 
 /* ---- Корневой контейнер новой темы ---- */
@@ -241,14 +249,15 @@
 
 /* Sticky правой колонки (ТЗ): «Справка элемента» и «СТАТУС СИСТЕМЫ»
    остаются перед глазами при вертикальной прокрутке страницы.
-   align-self обязателен: иначе grid растягивает колонку на всю высоту
-   ряда и sticky не работает. max-height + overflow-y (ТЗ фиксированного
-   сайдбара): панель не уезжает за пределы экрана, при нехватке места —
-   собственная прокрутка внутри колонки. */
+   align-self: flex-start обязателен: иначе grid растягивает колонку на всю
+   высоту ряда и sticky не работает. max-height + overflow-y: панель не
+   уезжает за пределы экрана, при нехватке места — собственная прокрутка
+   внутри колонки. (Работает благодаря overflow: visible на
+   #modernSplitLayout — иначе sticky запирался бы в мёртвом scroll-контейнере.) */
 .m-col-right {
   position: sticky;
   top: 1rem;
-  align-self: start;
+  align-self: flex-start;
   max-height: calc(100vh - 2rem);
   overflow-y: auto;
 }
