@@ -4479,6 +4479,23 @@ function setInspectorPinnedUi(pinned, entryTitle = '') {
 
 function findInspectorEntry(target) {
   if (!target || typeof target.closest !== 'function') return null;
+
+  // 1. Приоритет: универсальный атрибут data-tip (страховочный слой).
+  //    Позволяет добавлять подсказки без правки INSPECTOR_DATA.
+  const tipEl = target.closest('[data-tip]');
+  if (tipEl) {
+    const title = tipEl.getAttribute('data-tip-title')
+      || (tipEl.textContent || '').trim().slice(0, 60)
+      || 'Подсказка';
+    return {
+      title,
+      desc: tipEl.getAttribute('data-tip') || '',
+      on: tipEl.getAttribute('data-tip-on') || '',
+      off: tipEl.getAttribute('data-tip-off') || '',
+    };
+  }
+
+  // 2. Стандартный поиск по INSPECTOR_DATA.
   for (const entry of INSPECTOR_DATA) {
     try {
       if (target.closest(entry.selector)) return entry;
@@ -4562,6 +4579,14 @@ function initInspectorPanel() {
     const rel = e.relatedTarget;
     if (!rel || !findInspectorEntry(rel)) showInspectorEntry(null);
   }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && inspectorPinned) {
+      inspectorPinned = false;
+      clearInspectorPinHighlight();
+      setInspectorPinnedUi(false);
+      showInspectorEntry(null);
+    }
+  });
   document.addEventListener('click', (e) => {
     const entry = findInspectorEntry(e.target);
     if (entry) {
