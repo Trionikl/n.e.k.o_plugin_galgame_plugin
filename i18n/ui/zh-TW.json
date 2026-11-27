@@ -1362,7 +1362,6 @@
   "ui.install.winocr.lang.auto": "自動",
   "ui.install.winocr.lang.ru": "俄語",
   "ui.install.winocr.lang.en": "英語",
-  "ui.flash.agent_rate_set": "回應頻率：{sec}",
   "ui.flash.playback_set": "模式：{playback}",
   "ui.ocr.winocr_lang_hint_modern": "預設 RU — 正確讀取西里爾字母和拉丁名字。AUTO 可能切換到 EN 並開始音譯西里爾字母。",
   "ui.ocr.engine.label": "OCR 引擎",
@@ -1372,13 +1371,5 @@
   "ui.ocr.full_frame.label": "全螢幕擷取（對話氣泡）",
   "ui.flash.ocr_engine_set": "OCR 引擎：{engine}",
   "ui.flash.full_frame_set": "全螢幕擷取：{state}",
-  "ui.playback.off": "關閉",
-  "ui.settings.agent_rate.120s": "最多每 2 分鐘一次",
-  "ui.settings.agent_rate.15s": "最多每 15 秒一次",
-  "ui.settings.agent_rate.300s": "最多每 5 分鐘一次",
-  "ui.settings.agent_rate.30s": "最多每 30 秒一次",
-  "ui.settings.agent_rate.60s": "最多每 1 分鐘一次",
-  "ui.settings.agent_rate.every": "每一句",
-  "ui.settings.agent_rate.label": "回應頻率",
-  "ui.settings.agent_rate.note": "代理回應遊戲台詞的頻率。間隔越大——洗版和延遲越少。劇情上下文始終更新。"
+  "ui.playback.off": "關閉"
 }

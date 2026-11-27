@@ -169,6 +169,11 @@ class _TraceLogger:
                 with open(path, "r+", encoding="utf-8") as fh:
                     fh.seek(0)
                     fh.truncate(0)
+                # Сброс внутреннего буфера диагностики (ТЗ): счётчик «последняя
+                # запись» обнуляется, иначе health-панель в UI показывает
+                # устаревший возраст записи от усечённого содержимого.
+                self._last_write_wall = 0.0
+                self._last_write_size = 0
                 return "ok"
             except PermissionError as exc:
                 # Файл заблокирован эксклюзивно (например, открыт в
@@ -179,6 +184,8 @@ class _TraceLogger:
                     with open(path, "r+", encoding="utf-8") as fh:
                         fh.seek(0)
                         fh.truncate(0)
+                    self._last_write_wall = 0.0
+                    self._last_write_size = 0
                     return "ok_after_retry"
                 except OSError as retry_exc:
                     return f"permission_denied: {retry_exc} (файл занят: {path})"

@@ -378,6 +378,10 @@ class OcrReaderManager(
         self._last_eligible_windows: list[DetectedGameWindow] = []
         self._last_excluded_windows: list[DetectedGameWindow] = []
         self._last_selection = WindowSelectionResult(manual_target=self._manual_target)
+        # Флаг Zero-Load Standby (ТЗ): True, пока целевое окно игры не
+        # найдено (target_hwnd == 0). Логируем переходы [STANDBY] один раз
+        # (не на каждом тике) и спим редким интервалом вместо опроса.
+        self._standby_active = False
         self._advance_speed = ADVANCE_SPEED_MEDIUM
         self._consecutive_no_text_polls = 0
         self._last_observed_at = ""
@@ -712,6 +716,16 @@ class OcrReaderManager(
         if target is None:
             return False
         return bool(getattr(target, "is_foreground", False))
+
+    def has_active_target(self) -> bool:
+        """Есть ли у плагина цель OCR (привязанное окно или выбор сканера).
+
+        Быстрому циклу опроса (plugin_core) это нужно, чтобы отличать
+        Zero-Load Standby (игры нет вообще, target_hwnd == 0) от обычного
+        фонового режима, когда игра просто свёрнута: в standby спим редким
+        интервалом (2.0 c) и не дергаем DXcam вовсе.
+        """
+        return (self._attached_window or self._last_selection.target) is not None
 
     def update_config(self, config: GalgameConfig) -> None:
         old_backend_plan_key = self._backend_plan_config_key(self._config)

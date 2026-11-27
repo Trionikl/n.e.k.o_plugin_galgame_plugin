@@ -300,6 +300,10 @@ _OCR_FOREGROUND_ADVANCE_MONITOR_INTERVAL_SECONDS = 0.05
 _OCR_AFTER_ADVANCE_CAPTURE_DELAY_SECONDS = 0.15
 _OCR_AFTER_ADVANCE_SETTLE_POLL_SECONDS = 0.15
 _OCR_AFTER_ADVANCE_MAX_SETTLE_SECONDS = 2.0
+# Zero-Load Standby (ТЗ): игра не найдена (target_hwnd == 0) — быстрый цикл
+# спит 2.0 c, DXcam не захватывает кадры, инференс OCR/Vision не запускается,
+# сканер окон тикает по своему кешу (TTL 5 c) — суммарная нагрузка ~0%.
+_OCR_STANDBY_POLL_INTERVAL_SECONDS = 2.0
 
 
 def _package_json_copy(value: Any) -> Any:
@@ -2275,6 +2279,13 @@ class GalgamePlugin(
         manager = self._ocr_reader_manager
         if manager is not None:
             try:
+                # Zero-Load Standby (ТЗ): цели нет вообще — DXcam не дергаем,
+                # спим редким интервалом 2.0 c вместо фоновых 2.5 c.
+                if not manager.has_active_target():
+                    return max(
+                        0.0,
+                        _OCR_STANDBY_POLL_INTERVAL_SECONDS - max(0.0, elapsed_seconds),
+                    )
                 if not manager.current_target_foreground():
                     background_interval = float(
                         getattr(

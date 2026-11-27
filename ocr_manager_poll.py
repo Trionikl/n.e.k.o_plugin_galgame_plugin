@@ -478,6 +478,23 @@ class PollMixin:
         self._last_selection = selection
         target = selection.target
         if target is None:
+            # Zero-Load Standby (ТЗ): целевого процесса нет (target_hwnd == 0).
+            # Захват DXcam не запускается (возврат до capture), инференс
+            # OCR/Vision не выполняется; быстрый цикл в plugin_core спит
+            # 2.0 c, сканер окон тикает по кешу (TTL 5 c). Логируем переход
+            # один раз на границе состояний — без спама на каждом тике.
+            if not getattr(self, "_standby_active", False):
+                self._standby_active = True
+                try:
+                    from .trace_log import trace as _trace_log_write
+                    _trace_log_write(
+                        "STANDBY",
+                        "Игра не обнаружена. Захват остановлен, "
+                        "сканер переведен в спящий режим (sleep=2.0s)",
+                        {"detail": str(selection.selection_detail or "")},
+                    )
+                except Exception:
+                    pass
             self._runtime = self._build_runtime(
                 status="idle",
                 detail="waiting_for_valid_window",
@@ -493,6 +510,25 @@ class PollMixin:
                 now=now,
                 should_return=True,
             )
+
+        if getattr(self, "_standby_active", False):
+            # Переход STANDBY -> ACTIVE (ТЗ): игра найдена, активируем DXcam.
+            self._standby_active = False
+            try:
+                from .trace_log import trace as _trace_log_write
+                _trace_log_write(
+                    "STANDBY",
+                    "Обнаружен целевой процесс "
+                    f"{str(getattr(target, 'process_name', '') or 'unknown')} "
+                    f"(hwnd: {int(getattr(target, 'hwnd', 0) or 0)}). Активация DXcam",
+                    {
+                        "process": str(getattr(target, "process_name", "") or ""),
+                        "hwnd": int(getattr(target, "hwnd", 0) or 0),
+                        "title": str(getattr(target, "title", "") or "")[:80],
+                    },
+                )
+            except Exception:
+                pass
 
         legacy_geometryless_auto_target = (
             selection.selection_detail == "single_geometryless_candidate"

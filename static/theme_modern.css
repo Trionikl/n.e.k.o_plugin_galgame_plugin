@@ -39,6 +39,20 @@
   color: var(--text-header);
   font-family: var(--font-ui);
   font-size: 14px;
+  /* Нижний отступ (ТЗ): расширенные настройки не прибиты к нижнему краю
+     окна браузера и комфортно читаются над футером. */
+  padding-bottom: 5rem;
+}
+
+/* Минималистичный центрированный футер (ТЗ). */
+.m-footer {
+  text-align: center;
+  padding: 1.5rem 16px 0;
+  font-size: 12px;
+  letter-spacing: 0.03em;
+  color: var(--text-secondary);
+  opacity: 0.85;
+  user-select: none;
 }
 #modernSplitLayout[hidden] {
   display: none !important;
@@ -228,11 +242,15 @@
 /* Sticky правой колонки (ТЗ): «Справка элемента» и «СТАТУС СИСТЕМЫ»
    остаются перед глазами при вертикальной прокрутке страницы.
    align-self обязателен: иначе grid растягивает колонку на всю высоту
-   ряда и sticky не работает. */
+   ряда и sticky не работает. max-height + overflow-y (ТЗ фиксированного
+   сайдбара): панель не уезжает за пределы экрана, при нехватке места —
+   собственная прокрутка внутри колонки. */
 .m-col-right {
   position: sticky;
   top: 1rem;
   align-self: start;
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
 }
 
 /* ==========================================================================
@@ -341,6 +359,19 @@
 }
 .m-advanced-block + .m-advanced-block {
   margin-top: 14px;
+}
+/* Чекбокс «Полноэкранный захват» (ТЗ): не отрывается и не улетает
+   вправо — аккуратная строка непосредственно под кнопками переключения
+   OCR-движков (GPU (DirectML) / CPU (WinOCR)). */
+#mFullFrameToggle {
+  display: flex;
+  flex-direction: row;
+  align-self: flex-start;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  margin-left: 0;
+  width: fit-content;
 }
 .m-advanced-label {
   font-size: 12px;
