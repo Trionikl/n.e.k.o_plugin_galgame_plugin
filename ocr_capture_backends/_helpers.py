@@ -4,6 +4,7 @@ import ctypes
 import logging
 import shutil
 import sys
+import time
 from typing import Any, Callable, Iterable
 
 try:
@@ -52,6 +53,8 @@ __all__ = [
     "_target_work_area_capture_rect",
     "_valid_screen_rect",
     "_clamp_region_to_virtual_screen",
+    "_dxcam_output_idx_for_monitor",
+    "_display_topology_fingerprint",
     "_monitor_rect_for_window_win32",
 ]
 def _target_window_rect(target: DetectedGameWindow) -> tuple[int, int, int, int]:
@@ -680,13 +683,24 @@ def _crop_image_to_screen_rect(
 
 
 class _VirtualScreenBounds:
-    """Лениво вычисленные границы виртуального экрана (SM_XVIRTUALSCREEN и т.д.)."""
+    """Границы виртуального экрана (SM_XVIRTUALSCREEN и т.д.) с TTL-кэшем.
+
+    ТЗ 29.11: прежний вечный кэш после смены основного монитора продолжал
+    резать регионы по устаревшим границам (начало координат виртуального
+    десктопа сбрасывается в (0,0) нового основного экрана). Теперь кэш
+    перечитывается раз в _TTL_SECONDS, а смена топологии сбрасывается
+    инвалидацей через invalidate().
+    """
+
+    _TTL_SECONDS = 10.0
 
     def __init__(self) -> None:
         self._bounds: tuple[int, int, int, int] | None = None
+        self._read_at: float = 0.0
 
     def get(self) -> tuple[int, int, int, int] | None:
-        if self._bounds is not None:
+        now = time.monotonic()
+        if self._bounds is not None and now - self._read_at < self._TTL_SECONDS:
             return self._bounds
         try:
             user32 = ctypes.windll.user32
@@ -695,76 +709,197 @@ class _VirtualScreenBounds:
             width = int(user32.GetSystemMetrics(78))  # SM_CXVIRTUALSCREEN
             height = int(user32.GetSystemMetrics(79))  # SM_CYVIRTUALSCREEN
             if width <= 0 or height <= 0:
-                return None
+                return self._bounds
             self._bounds = (x, y, x + width, y + height)
+            self._read_at = now
             return self._bounds
         except Exception:
-            return None
+            return self._bounds
+
+    def invalidate(self) -> None:
+        """Сбросить кэш (смена топологии дисплеев)."""
+        self._bounds = None
+        self._read_at = 0.0
 
 
 _VIRTUAL_SCREEN_BOUNDS = _VirtualScreenBounds()
 
 
+def _dxcam_output_idx_for_monitor(
+    hmonitor: int, device_name: str
+) -> tuple[int, str] | None:
+    """Точный (output_idx, match_source) по HMONITOR/DeviceName из DXGI.
+
+    ТЗ 29.11: dxcam нумерует outputs по IDXGIAdapter::EnumOutputs, а не по
+    GDI EnumDisplayMonitors — порядки не взаимозаменяемы (особенно после
+    смены основного монитора в Windows). Интроспекция синглтона DXFactory —
+    version-tolerant: любой сбой -> None (вызывающий код падает на legacy
+    EnumDisplayMonitors-индекс).
+    """
+    try:
+        import dxcam  # noqa: PLC0415
+
+        instances = getattr(
+            getattr(dxcam, "DXFactory", None), "_instances", None
+        )
+        factory = next(iter(instances.values()), None) if instances else None
+        outputs = getattr(factory, "outputs", None)
+        if not outputs:
+            return None
+        # Приоритет 1: HMONITOR (DXGI_OUTPUT_DESC.Monitor) — точная
+        # идентичность выхода, независимо от имён и порядка.
+        target_hmon = int(hmonitor or 0)
+        if target_hmon:
+            for device_outputs in outputs:
+                for idx, output in enumerate(device_outputs):
+                    try:
+                        out_hmon = int(getattr(output, "hmonitor", 0) or 0)
+                    except Exception:
+                        continue
+                    if out_hmon and out_hmon == target_hmon:
+                        return idx, "hmonitor"
+        # Приоритет 2: DeviceName (szDevice ↔ Output.devicename,
+        # например "\\.\DISPLAY1").
+        target_name = str(device_name or "").strip().lower()
+        if target_name:
+            for device_outputs in outputs:
+                for idx, output in enumerate(device_outputs):
+                    try:
+                        out_name = str(
+                            getattr(output, "devicename", "") or ""
+                        ).strip().lower()
+                    except Exception:
+                        continue
+                    if out_name and out_name == target_name:
+                        return idx, "devicename"
+    except Exception:
+        return None
+    return None
+
+
+def _display_topology_fingerprint() -> tuple | None:
+    """Снимок активной топологии дисплеев: ((szDevice, rcMonitor), ...).
+
+    ТЗ 29.11: замена WM_DISPLAYCHANGE-насоса. Поллинг-архитектура плагина
+    вызывает grab на каждом OCR-тике; сравнение fingerprint ловит смену
+    основного монитора, разрешение и подключение/отключение экранов
+    дёшево (EnumDisplayMonitors стоит микросекунды). None — Windows/сбой.
+    """
+    try:
+        import win32api  # noqa: PLC0415
+
+        monitors = win32api.EnumDisplayMonitors(None, None)
+    except Exception:
+        return None
+    entries = []
+    for entry in monitors:
+        handle = entry[0] if isinstance(entry, (tuple, list)) else entry
+        try:
+            info = win32api.GetMonitorInfo(handle)
+            entries.append((
+                str(info.get("Device") or ""),
+                tuple(int(v) for v in (info.get("Monitor") or (0, 0, 0, 0))),
+            ))
+        except Exception:
+            continue
+    return tuple(sorted(entries))
+
+
 def _monitor_rect_for_window_win32(
     hwnd: int,
-) -> tuple[tuple[int, int, int, int] | None, int]:
-    """RECT монитора, на котором фактически расположено окно, и его индекс.
+) -> tuple[
+    tuple[int, int, int, int] | None,
+    int,
+    int,
+    str,
+]:
+    """RECT монитора окна, его output_idx в dxcam, HMONITOR и способ сверки.
 
-    Возвращает (rc_monitor, output_idx), где rc_monitor — абсолютные
-    экранные координаты монитора (GetMonitorInfoW.rcMonitor), а output_idx —
-    позиция этого монитора в EnumDisplayMonitors-порядке (dxcam.create()
-    следует именно этому порядку через output_idx). Окно на стыке двух
-    экранов относится к монитору с наибольшим пересечением
-    (MONITOR_DEFAULTTONEAREST). Любой сбой -> (None, 0): вызывающий код
-    сохраняет прежнее поведение (основной монитор / виртуальный экран).
+    Возвращает (rc_monitor, output_idx, hmonitor, match_source):
+    - rc_monitor — абсолютные экранные координаты монитора
+      (GetMonitorInfoW.rcMonitor);
+    - output_idx — индекс выхода в dxcam.create(output_idx=...). dxcam
+      нумерует outputs по IDXGIAdapter::EnumOutputs, а не по GDI
+      EnumDisplayMonitors — порядки не взаимозаменяемы (ТЗ 29.11), поэтому
+      индекс сверяется по идентичности: сначала HMONITOR (DXGI_OUTPUT_DESC.
+      Monitor), затем DeviceName (szDevice ↔ Output.devicename); legacy
+      EnumDisplayMonitors-индекс — только как фолбэк;
+    - hmonitor — хэндл монитора (для детекта смены геометрии);
+    - match_source — "hmonitor" | "devicename" | "enum_index" | "" (сбой).
+    Окно на стыке двух экранов относится к монитору с наибольшим
+    пересечением (MONITOR_DEFAULTTONEAREST). Любой сбой -> (None, 0, 0, ""):
+    вызывающий код сохраняет прежнее поведение (основной монитор).
     """
     try:
         hwnd_int = int(hwnd or 0)
         if not hwnd_int:
-            return None, 0
+            return None, 0, 0, ""
         user32 = ctypes.windll.user32
         monitor = user32.MonitorFromWindow(hwnd_int, 2)  # MONITOR_DEFAULTTONEAREST
         if not monitor:
-            return None, 0
+            return None, 0, 0, ""
 
-        def _monitor_rect(handle: int) -> tuple[int, int, int, int] | None:
+        def _monitor_info(
+            handle: int,
+        ) -> tuple[tuple[int, int, int, int], str] | None:
             try:
                 import win32api  # noqa: PLC0415
 
                 info = win32api.GetMonitorInfo(handle)
-                monitor_rect = info.get("Monitor") if isinstance(info, dict) else None
-                if isinstance(monitor_rect, tuple) and len(monitor_rect) == 4:
-                    return tuple(int(v) for v in monitor_rect)
+                if isinstance(info, dict):
+                    monitor_rect = info.get("Monitor")
+                    device_name = str(info.get("Device") or "")
+                    if isinstance(monitor_rect, tuple) and len(monitor_rect) == 4:
+                        return (
+                            tuple(int(v) for v in monitor_rect),
+                            device_name,
+                        )
             except Exception:
                 pass
-            # ctypes-фолбэк: MONITORINFO {cbSize, rcMonitor(4), rcWork(4), dwFlags}
+            # ctypes-фолбэк: MONITORINFOEXW {cbSize, rcMonitor(4), rcWork(4),
+            # dwFlags, szDevice[32]} — GetMonitorInfoW заполняет szDevice,
+            # только если cbSize = sizeof(MONITORINFOEXW).
             try:
-                class _MONITORINFO(ctypes.Structure):
+                class _MONITORINFOEXW(ctypes.Structure):
                     _fields_ = [
                         ("cbSize", ctypes.c_ulong),
                         ("rcMonitor", ctypes.c_long * 4),
                         ("rcWork", ctypes.c_long * 4),
                         ("dwFlags", ctypes.c_ulong),
+                        ("szDevice", ctypes.c_wchar * 32),
                     ]
 
-                mi = _MONITORINFO()
-                mi.cbSize = ctypes.sizeof(_MONITORINFO)
+                mi = _MONITORINFOEXW()
+                mi.cbSize = ctypes.sizeof(_MONITORINFOEXW)
                 if user32.GetMonitorInfoW(handle, ctypes.byref(mi)):
                     return (
-                        int(mi.rcMonitor[0]),
-                        int(mi.rcMonitor[1]),
-                        int(mi.rcMonitor[2]),
-                        int(mi.rcMonitor[3]),
+                        (
+                            int(mi.rcMonitor[0]),
+                            int(mi.rcMonitor[1]),
+                            int(mi.rcMonitor[2]),
+                            int(mi.rcMonitor[3]),
+                        ),
+                        str(mi.szDevice or ""),
                     )
             except Exception:
                 pass
             return None
 
-        target_rect = _monitor_rect(monitor)
-        if target_rect is None or not _valid_screen_rect(target_rect):
-            return None, 0
-        # Индекс текущего монитора в EnumDisplayMonitors-порядке (dxcam
-        # нумерует output'ы так же: 0 = основной, далее по порядку перечисления).
+        info = _monitor_info(monitor)
+        if info is None:
+            return None, 0, 0, ""
+        target_rect, device_name = info
+        if not _valid_screen_rect(target_rect):
+            return None, 0, 0, ""
+
+        # ТЗ 29.11: точный output_idx по идентичности монитора, а не по
+        # шаткому GDI-порядку перечисления.
+        dxcam_match = _dxcam_output_idx_for_monitor(int(monitor), device_name)
+        if dxcam_match is not None:
+            output_idx, match_source = dxcam_match
+            return target_rect, int(output_idx), int(monitor), match_source
+
+        # Фолбэк: индекс в EnumDisplayMonitors-порядке (прежнее поведение).
         try:
             import win32api  # noqa: PLC0415
 
@@ -779,9 +914,9 @@ def _monitor_rect_for_window_win32(
                     return index
             return 0
 
-        return target_rect, _enum_index()
+        return target_rect, _enum_index(), int(monitor), "enum_index"
     except Exception:
-        return None, 0
+        return None, 0, 0, ""
 
 
 def _clamp_region_to_virtual_screen(

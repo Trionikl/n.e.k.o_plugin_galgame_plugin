@@ -16,6 +16,7 @@ from ..ocr_runtime_types import (
 from ._helpers import (
     _clamp_region_to_virtual_screen,
     _crop_window_image,
+    _display_topology_fingerprint,
     _intersect_screen_rect,
     _monitor_rect_for_window_win32,
     _require_foreground_screen_capture_target,
@@ -100,6 +101,13 @@ class DxcamCaptureBackend:
         # Мульти-монитор (ТЗ): output_idx монитора, к которому привязан
         # текущий инстанс камеры. None — камера ещё не создавалась.
         self._camera_output_idx: int | None = None
+        # ТЗ 29.11: (hmonitor, rcMonitor) монитора последнего успешного
+        # определения; смена ключа => сброс камеры (сдвиг координат при
+        # смене основного монитора инвалидирует существующий output).
+        self._camera_monitor_key: tuple | None = None
+        # ТЗ 29.11: fingerprint топологии дисплеев с прошлого grab; отличие
+        # => сброс камеры (WM_DISPLAYCHANGE без оконного насоса).
+        self._last_topology_fingerprint: tuple | None = None
 
     def is_available(self) -> bool:
         try:
@@ -244,14 +252,39 @@ class DxcamCaptureBackend:
                 self._last_failure_time = 0.0
         _require_visible_capture_target(target, backend_kind=self.kind)
         rect = _target_screen_capture_rect(target)
+        # ─── ТЗ 29.11: fingerprint топологии дисплеев ───────────────────────
+        # Замена WM_DISPLAYCHANGE-насоса: поллинг-архитектура вызывает grab
+        # на каждом OCR-тике; смена топологии => чистый сброс камеры.
+        fingerprint = _display_topology_fingerprint()
+        if (
+            fingerprint is not None
+            and self._last_topology_fingerprint is not None
+            and fingerprint != self._last_topology_fingerprint
+        ):
+            with self._camera_lock:
+                self._reset_camera()
+            self._camera_output_idx = None
+            self._camera_monitor_key = None
+            self._trace_dxcam_failure(
+                "dxcam_display_topology_change",
+                extra={
+                    "old": str(self._last_topology_fingerprint),
+                    "new": str(fingerprint),
+                },
+            )
+        if fingerprint is not None:
+            self._last_topology_fingerprint = fingerprint
         # ─── Мульти-монитор (ТЗ): окно может стоять на любом экране ────────
         # Определяем фактический монитор через MonitorFromWindow и переводим
         # регион захвата в локальные координаты этого монитора: DXcam grab
         # работает в системе координат выбранного output, а не виртуального
-        # экрана. Смена монитора => чистый пересоздание камеры на новом
-        # output_idx (см. _camera_instance).
-        monitor_rect, output_idx = _monitor_rect_for_window_win32(
-            int(getattr(target, "hwnd", 0) or 0)
+        # экрана. output_idx сверяется по идентичности (HMONITOR/DeviceName,
+        # ТЗ 29.11); смена монитора или его геометрии => чистое пересоздание
+        # камеры на новом output_idx (см. _camera_instance).
+        monitor_rect, output_idx, monitor_hmonitor, match_source = (
+            _monitor_rect_for_window_win32(
+                int(getattr(target, "hwnd", 0) or 0)
+            )
         )
         if monitor_rect is None:
             # Фолбэк: прежнее поведение (виртуальный экран, основной output).
@@ -262,6 +295,25 @@ class DxcamCaptureBackend:
                 )
             rect = clamped
         else:
+            monitor_key = (
+                int(monitor_hmonitor),
+                tuple(int(v) for v in monitor_rect),
+            )
+            if (
+                self._camera_monitor_key is not None
+                and monitor_key != self._camera_monitor_key
+            ):
+                with self._camera_lock:
+                    self._reset_camera()
+                self._trace_dxcam_failure(
+                    "dxcam_monitor_changed",
+                    extra={
+                        "old_key": str(self._camera_monitor_key),
+                        "new_key": str(monitor_key),
+                        "match_source": match_source,
+                    },
+                )
+            self._camera_monitor_key = monitor_key
             if (
                 self._camera_output_idx is not None
                 and int(output_idx) != self._camera_output_idx
@@ -274,6 +326,7 @@ class DxcamCaptureBackend:
                         "old_output": self._camera_output_idx,
                         "new_output": int(output_idx),
                         "monitor_rect": list(monitor_rect),
+                        "match_source": match_source,
                     },
                 )
                 self._camera_output_idx = int(output_idx)

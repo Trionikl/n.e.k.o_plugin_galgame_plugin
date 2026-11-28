@@ -197,9 +197,15 @@ def test_log_warning_falls_back_when_argument_formatting_fails() -> None:
 def test_dxcam_create_timeout_does_not_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = 0
 
-    def _create_with_timeout(_dxcam_module, *, timeout_seconds: float, processor_backend=None):
+    def _create_with_timeout(
+        _dxcam_module,
+        *,
+        timeout_seconds: float,
+        processor_backend=None,
+        output_idx=None,
+    ):
         nonlocal calls
-        del timeout_seconds
+        del timeout_seconds, output_idx
         calls += 1
         raise TimeoutError("dxcam_create_timed_out_after_0.1s")
 
@@ -228,9 +234,15 @@ def test_dxcam_create_none_after_retries_records_failure(
 ) -> None:
     calls = 0
 
-    def _create_with_timeout(_dxcam_module, *, timeout_seconds: float, processor_backend=None):
+    def _create_with_timeout(
+        _dxcam_module,
+        *,
+        timeout_seconds: float,
+        processor_backend=None,
+        output_idx=None,
+    ):
         nonlocal calls
-        del timeout_seconds
+        del timeout_seconds, output_idx
         calls += 1
         return None
 
@@ -257,9 +269,15 @@ def test_dxcam_create_timeout_rate_limits_after_failure_threshold(
 ) -> None:
     calls = 0
 
-    def _create_with_timeout(_dxcam_module, *, timeout_seconds: float, processor_backend=None):
+    def _create_with_timeout(
+        _dxcam_module,
+        *,
+        timeout_seconds: float,
+        processor_backend=None,
+        output_idx=None,
+    ):
         nonlocal calls
-        del timeout_seconds
+        del timeout_seconds, output_idx
         calls += 1
         raise TimeoutError("dxcam_create_timed_out_after_0.1s")
 
@@ -295,6 +313,269 @@ def test_dxcam_create_timeout_rate_limits_after_failure_threshold(
         backend.capture_frame(target, OcrCaptureProfile())
 
     assert calls == 3
+
+
+# ─── ТЗ 29.11: маппинг монитор → output_idx и топология дисплеев ─────────
+
+
+class _FakeDxcamOutput:
+    def __init__(self, *, hmonitor: int, devicename: str) -> None:
+        self._hmonitor = hmonitor
+        self._devicename = devicename
+
+    @property
+    def hmonitor(self) -> int:
+        return self._hmonitor
+
+    @property
+    def devicename(self) -> str:
+        return self._devicename
+
+
+def _install_fake_dxcam_factory(monkeypatch: pytest.MonkeyPatch, outputs) -> None:
+    factory_cls = type("DXFactory", (), {})
+    factory_cls._instances = {factory_cls: SimpleNamespace(outputs=outputs)}
+    monkeypatch.setitem(
+        sys.modules,
+        "dxcam",
+        SimpleNamespace(DXFactory=factory_cls),
+    )
+
+
+def test_dxcam_output_idx_resolved_by_hmonitor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_fake_dxcam_factory(
+        monkeypatch,
+        [
+            [
+                _FakeDxcamOutput(hmonitor=111, devicename="\\\\.\\DISPLAY1"),
+                _FakeDxcamOutput(hmonitor=222, devicename="\\\\.\\DISPLAY2"),
+            ]
+        ],
+    )
+    resolved = galgame_ocr_capture_helpers._dxcam_output_idx_for_monitor(
+        222, "\\\\.\\DISPLAY9"
+    )
+    assert resolved == (1, "hmonitor")
+
+
+def test_dxcam_output_idx_falls_back_to_devicename(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_fake_dxcam_factory(
+        monkeypatch,
+        [
+            [
+                _FakeDxcamOutput(hmonitor=111, devicename="\\\\.\\DISPLAY1"),
+                _FakeDxcamOutput(hmonitor=222, devicename="\\\\.\\DISPLAY2"),
+            ]
+        ],
+    )
+    resolved = galgame_ocr_capture_helpers._dxcam_output_idx_for_monitor(
+        999, "\\\\.\\DISPLAY2"
+    )
+    assert resolved == (1, "devicename")
+
+
+def test_dxcam_output_idx_introspection_failure_returns_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Модуль dxcam без DXFactory/_instances -> legacy-путь (None).
+    monkeypatch.setitem(sys.modules, "dxcam", SimpleNamespace())
+    resolved = galgame_ocr_capture_helpers._dxcam_output_idx_for_monitor(1, "")
+    assert resolved is None
+    # Совсем нет модуля dxcam -> тоже None (без исключения).
+    monkeypatch.setitem(sys.modules, "dxcam", None)
+    resolved = galgame_ocr_capture_helpers._dxcam_output_idx_for_monitor(1, "")
+    assert resolved is None
+
+
+def test_monitor_rect_returns_match_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Контракт возврата: (rect, output_idx, hmonitor, match_source).
+    # dxcam-фабрика подменяется пустышкой без совпадений -> legacy-путь.
+    _install_fake_dxcam_factory(monkeypatch, [[]])
+    fake_user32 = SimpleNamespace(
+        MonitorFromWindow=lambda _hwnd, _flags: 4242,
+    )
+    monkeypatch.setattr(
+        galgame_ocr_capture_helpers.ctypes,
+        "windll",
+        SimpleNamespace(user32=fake_user32),
+        raising=False,
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "win32api",
+        SimpleNamespace(
+            GetMonitorInfo=lambda _handle: {
+                "Monitor": (0, 0, 1920, 1080),
+                "Device": "\\\\.\\DISPLAY2",
+            },
+            EnumDisplayMonitors=lambda _a, _b: [],
+        ),
+    )
+    rect, idx, hmon, source = (
+        galgame_ocr_capture_helpers._monitor_rect_for_window_win32(123)
+    )
+    assert rect == (0, 0, 1920, 1080)
+    assert hmon == 4242
+    assert source == "enum_index"
+    assert idx == 0
+
+
+def test_virtual_screen_bounds_invalidate_forces_recheck(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = {"n": 0}
+
+    def _fake_metrics(_index: int) -> int:
+        calls["n"] += 1
+        return {76: -1920, 77: 0, 78: 3840, 79: 1080}.get(_index, 0)
+
+    monkeypatch.setattr(
+        galgame_ocr_capture_helpers.ctypes,
+        "windll",
+        SimpleNamespace(user32=SimpleNamespace(GetSystemMetrics=_fake_metrics)),
+        raising=False,
+    )
+    bounds = galgame_ocr_capture_helpers._VirtualScreenBounds()
+    first = bounds.get()
+    assert first == (-1920, 0, 1920, 1080)
+    # В пределах TTL второй get() берёт из кэша — метрики не читаются.
+    assert bounds.get() == first
+    assert calls["n"] == 4
+    # Инвалидація сбрасывает кэш -> следующий get() перечитывает метрики.
+    bounds.invalidate()
+    assert bounds._bounds is None
+    assert bounds.get() == first
+    assert calls["n"] == 8
+
+
+def test_display_topology_fingerprint_reflects_monitors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(
+        sys.modules,
+        "win32api",
+        SimpleNamespace(
+            EnumDisplayMonitors=lambda _a, _b: [
+                (11, None, None),
+                (22, None, None),
+            ],
+            GetMonitorInfo=lambda handle: {
+                "Device": "\\\\.\\DISPLAY2" if handle == 22 else "\\\\.\\DISPLAY1",
+                "Monitor": (1920, 0, 3840, 1080)
+                if handle == 22
+                else (0, 0, 1920, 1080),
+            },
+        ),
+    )
+    fp = galgame_ocr_capture_helpers._display_topology_fingerprint()
+    assert fp == (
+        ("\\\\.\\DISPLAY1", (0, 0, 1920, 1080)),
+        ("\\\\.\\DISPLAY2", (1920, 0, 3840, 1080)),
+    )
+    # Сбой win32api -> None (вызывающий код просто пропускает проверку).
+    monkeypatch.setitem(
+        sys.modules,
+        "win32api",
+        SimpleNamespace(
+            EnumDisplayMonitors=lambda _a, _b: (_ for _ in ()).throw(OSError("fail")),
+        ),
+    )
+    assert galgame_ocr_capture_helpers._display_topology_fingerprint() is None
+
+
+def test_dxcam_grab_resets_camera_on_topology_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Смена fingerprint топологии => флаги сброса камеры (unit-контракт).
+
+    Проверяем саму fingerprint-ветку grab: подменяем fingerprint, мониторную
+    разведку и камеру-фейк; топология изменилась -> _camera_output_idx и
+    _camera_monitor_key обнулены, в logger попал dxcam_display_topology_change.
+    """
+    def _create_with_timeout(
+        _dxcam_module,
+        *,
+        timeout_seconds: float,
+        processor_backend=None,
+        output_idx=None,
+    ):
+        del timeout_seconds, processor_backend, output_idx
+        return SimpleNamespace(is_released=False, grab=lambda **_kw: None)
+
+    monkeypatch.setitem(
+        sys.modules,
+        "dxcam",
+        SimpleNamespace(create=lambda **_kwargs: object()),
+    )
+    monkeypatch.setattr(
+        galgame_dxcam_backend,
+        "_create_dxcam_camera_with_timeout",
+        _create_with_timeout,
+    )
+    monkeypatch.setattr(
+        galgame_dxcam_backend,
+        "_require_visible_capture_target",
+        lambda *_a, **_kw: None,
+    )
+    monkeypatch.setattr(
+        galgame_dxcam_backend,
+        "_require_foreground_screen_capture_target",
+        lambda *_a, **_kw: None,
+    )
+    monkeypatch.setattr(
+        galgame_dxcam_backend,
+        "_target_screen_capture_rect",
+        lambda _target: (0, 0, 100, 100),
+    )
+    monkeypatch.setattr(
+        galgame_dxcam_backend,
+        "_monitor_rect_for_window_win32",
+        lambda _hwnd: ((0, 0, 1920, 1080), 0, 555, "hmonitor"),
+    )
+
+    backend = galgame_dxcam_backend.DxcamCaptureBackend(logger=_Logger())
+    # Baseline: имитируем, что камера уже создана на старой топологии.
+    backend._camera = SimpleNamespace(is_released=False, grab=lambda **_kw: None)
+    backend._camera_output_idx = 0
+    backend._camera_monitor_key = (555, (0, 0, 1920, 1080))
+    backend._last_topology_fingerprint = (
+        ("\\\\.\\DISPLAY1", (0, 0, 1920, 1080)),
+    )
+    reset_calls = {"n": 0}
+    monkeypatch.setattr(
+        backend,
+        "_reset_camera",
+        lambda: reset_calls.__setitem__("n", reset_calls["n"] + 1),
+    )
+
+    target = DetectedGameWindow(hwnd=1, pid=1, width=100, height=100)
+    profile = OcrCaptureProfile()
+
+    # Смена топологии -> fingerprint-ветка срабатывает.
+    monkeypatch.setattr(
+        galgame_dxcam_backend,
+        "_display_topology_fingerprint",
+        lambda: (("\\\\.\\DISPLAY1", (0, 0, 3840, 1080)),),
+    )
+    monkeypatch.setattr(
+        galgame_dxcam_backend,
+        "time",
+        SimpleNamespace(monotonic=lambda: 1000.0, sleep=lambda _s: None),
+    )
+    with pytest.raises(RuntimeError):
+        backend.capture_frame(target, profile)
+    assert reset_calls["n"] >= 1  # fingerprint-ветка + ретраи grab
+    # Камера после сброса пересоздана через _camera_instance на новом
+    # output (мониторная разведка вернула output_idx=0) — флаг восстановлен.
+    assert backend._camera_output_idx == 0
+    # Monitor-key сброшен fingerprint-веткой и переустановлен разведкой.
+    assert backend._camera_monitor_key == (555, (0, 0, 1920, 1080))
 
 
 def _make_config(
@@ -4146,7 +4427,8 @@ def test_dxcam_camera_creation_is_serialized(monkeypatch: pytest.MonkeyPatch) ->
 
     class _DxcamModule:
         @staticmethod
-        def create(*, output_color: str):
+        def create(*, output_color: str, output_idx=None):
+            del output_idx
             nonlocal calls
             assert output_color == "RGB"
             calls += 1
