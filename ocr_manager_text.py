@@ -3,7 +3,6 @@ from __future__ import annotations
 import math
 import time
 from dataclasses import dataclass, field
-from dataclasses import replace as replace
 from typing import Any, Callable, Iterable
 
 from .aihong_state import (

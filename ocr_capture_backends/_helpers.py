@@ -328,7 +328,6 @@ def _target_work_area_capture_rect(
 def _target_window_uses_overlapped_chrome(target: DetectedGameWindow) -> bool:
     try:
         from ..win32_compat import (
-            GWL_STYLE,
             WS_CAPTION,
             WS_THICKFRAME,
             get_window_long_style,

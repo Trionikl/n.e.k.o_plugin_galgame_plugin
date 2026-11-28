@@ -14,6 +14,8 @@ from ..ocr_runtime_types import (
     OcrCaptureProfile,
 )
 from ._helpers import (
+    _clamp_region_to_virtual_screen,
+    _crop_window_image,
     _intersect_screen_rect,
     _monitor_rect_for_window_win32,
     _require_foreground_screen_capture_target,
