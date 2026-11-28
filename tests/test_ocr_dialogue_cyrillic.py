@@ -1,6 +1,12 @@
 from __future__ import annotations
 
+from market_plugins.galgame_plugin.ocr_filter_profiles import (
+    FILTER_PROFILE_MMO_RELAXED,
+    FILTER_PROFILE_STRICT,
+    resolve_filter_profile,
+)
 from market_plugins.galgame_plugin.ocr_text_normalize import (
+    _looks_like_mmo_relaxed_dialogue_normalized_text,
     _looks_like_ocr_dialogue_normalized_text,
 )
 
@@ -70,3 +76,47 @@ class TestCyrillicDialogueNegatives:
         # Цифры + немного кириллицы: не является полноценной репликой.
         assert not _looks_like_ocr_dialogue_normalized_text("47 • 137")
         assert not _looks_like_ocr_dialogue_normalized_text("12345678")
+
+
+class TestMmoRelaxedDialogueGating:
+    """ТЗ 29.11: relaxed-профиль для MMO (Guild Wars 2 и др.).
+
+    Пропускает квесты, диалоги NPC и системные реплики; отсекает только
+    чистые координаты/таймстемпы/счётчики.
+    """
+
+    def test_quest_and_npc_dialogue_passes(self) -> None:
+        assert _looks_like_mmo_relaxed_dialogue_normalized_text(
+            "Talk to Marshal Trahearne"
+        )
+        assert _looks_like_mmo_relaxed_dialogue_normalized_text(
+            "You discovered a new vista"
+        )
+        assert _looks_like_mmo_relaxed_dialogue_normalized_text(
+            "Найдена новая смотровая площадка"
+        )
+        assert _looks_like_mmo_relaxed_dialogue_normalized_text(
+            "Соберите 5 облачных лепестков"
+        )
+
+    def test_numeric_noise_stays_rejected(self) -> None:
+        assert not _looks_like_mmo_relaxed_dialogue_normalized_text("1 234, 567")
+        assert not _looks_like_mmo_relaxed_dialogue_normalized_text("12:45")
+        assert not _looks_like_mmo_relaxed_dialogue_normalized_text("x=100 y=200")
+        assert not _looks_like_mmo_relaxed_dialogue_normalized_text("")
+
+    def test_short_fragments_rejected(self) -> None:
+        assert not _looks_like_mmo_relaxed_dialogue_normalized_text("ab")
+        assert not _looks_like_mmo_relaxed_dialogue_normalized_text("12")
+
+
+class TestFilterProfiles:
+    """ТЗ 29.11: декларативное сопоставление процесса → профиль."""
+
+    def test_gw2_process_resolves_mmo_relaxed(self) -> None:
+        assert resolve_filter_profile("Gw2-64.exe") == FILTER_PROFILE_MMO_RELAXED
+        assert resolve_filter_profile("gw2.exe") == FILTER_PROFILE_MMO_RELAXED
+
+    def test_unknown_process_resolves_strict(self) -> None:
+        assert resolve_filter_profile("SenrenBanka.exe") == FILTER_PROFILE_STRICT
+        assert resolve_filter_profile("") == FILTER_PROFILE_STRICT

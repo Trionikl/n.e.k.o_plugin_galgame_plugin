@@ -457,6 +457,26 @@ def _looks_like_ocr_dialogue_normalized_text(normalized: str) -> bool:
     return _looks_like_cyrillic_dialogue_sentence(normalized)
 
 
+_MMO_NUMERIC_NOISE_RE = re.compile(r"^[\d\s.,:;+\-°'\"%()/\\|]+$")
+
+
+def _looks_like_mmo_relaxed_dialogue_normalized_text(normalized: str) -> bool:
+    """MMO-профиль (ТЗ 29.11): пропускаем квесты, диалоги NPC, описания
+    объектов и системные реплики; отсекаем только чистые координаты,
+    таймстемпы и счётчики (строки из одних цифр/разделителей)."""
+    text = str(normalized or "").replace("\n", " ").strip()
+    if not text:
+        return False
+    significant = _significant_char_count(text)
+    if significant < 3 or significant > 400:
+        return False
+    if _MMO_NUMERIC_NOISE_RE.match(text):
+        return False
+    # Нужен осмысленный текст: минимум 3 буквы любой письменности —
+    # отсекает «x=100 y=200» (2 буквы) и чистую цифровую чушь.
+    return len(re.findall(r"[^\W\d_]", text, re.UNICODE)) >= 3
+
+
 def _looks_like_cyrillic_dialogue_sentence(normalized: str) -> bool:
     # Европейская пунктуация не покрывается CJK-регексами диалога:
     # «Кошка не убегает.» (ASCII-точка) и «П-привет... это» (три точки)

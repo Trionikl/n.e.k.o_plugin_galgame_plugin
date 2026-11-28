@@ -310,8 +310,11 @@ class SmartReadingPipeline:
             if narration.strip().strip("[] \t").upper() == "PASS":
                 # Право на молчание (Слой 3): служебный маркер [PASS] —
                 # осознанное молчание, TTS-озвучка не вызывается.
+                # ТЗ 29.11: structured-лог решения (action в строке сообщения).
                 self._trace(
-                    f"generation #{generation_id}: LLM вернул [PASS], right_to_silence"
+                    f"AGENT decision | {{\"action\": \"silent_pass\", "
+                    f"\"generation\": {generation_id}}} — LLM вернул [PASS], "
+                    f"right_to_silence"
                 )
                 return
 

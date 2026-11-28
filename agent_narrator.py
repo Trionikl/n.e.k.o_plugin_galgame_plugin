@@ -690,6 +690,9 @@ class GalgameNarratorMixin:
                     f"LLM narrate_line: result {round((time.monotonic() - llm_started) * 1000.0, 1)}ms "
                     f"degraded={degraded} out_chars={len(narration)}",
                     data={
+                        # ТЗ 29.11: фиксируем ответ LLM до передачи в TTS.
+                        "chars": len(narration),
+                        "content": _narrator_bounded_text(narration, 240),
                         "response": _narrator_bounded_text(narration, 240),
                         "diagnostic": reason[:200],
                     },
@@ -697,9 +700,16 @@ class GalgameNarratorMixin:
                 if narration and _narrator_is_pass_marker(narration):
                     # Право на молчание (Слой 3): [PASS] = полная тишина —
                     # ни пуша в интерфейс, ни TTS-озвучки.
+                    # ТЗ 29.11: reason-логирование решения молчать.
                     self._narrator_trace(
-                        "dropped: right_to_silence ([PASS] marker) "
-                        f"attention={getattr(self, '_narrator_attention_decision', '')}"
+                        "AGENT decision: silent_pass (right_to_silence)",
+                        data={
+                            "action": "silent_pass",
+                            "prompt_rule": "rule_5_pass",
+                            "input_summary": _narrator_bounded_text(
+                                combined_core, 160
+                            ),
+                        },
                     )
                     return
                 if narration:

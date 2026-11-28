@@ -279,6 +279,7 @@ class _RecordingConfigService:
     def __init__(self) -> None:
         self.interval_calls: list[float] = []
         self.dwell_calls: list[float] = []
+        self.attention_calls: list[bool] = []
 
     def persist_narrator_respond_interval(
         self, *, min_interval_seconds: float
@@ -290,6 +291,11 @@ class _RecordingConfigService:
         self.dwell_calls.append(float(dwell_min_seconds))
         return True
 
+    def persist_narrator_attention_gate(self, *, enabled: bool) -> None:
+        # ТЗ 29.11: метод должен существовать и не бросать NameError —
+        # регрессия отсутствия импорта STORE_NARRATOR_ATTENTION_GATE_ENABLED.
+        self.attention_calls.append(bool(enabled))
+
 
 class _FakeNarratorPlugin(_GalgameSetNarratorSettingsMixin):
     def __init__(self) -> None:
@@ -298,6 +304,7 @@ class _FakeNarratorPlugin(_GalgameSetNarratorSettingsMixin):
             narrator=SimpleNamespace(
                 narrator_respond_min_interval_seconds=0.0,
                 narrator_dwell_min_seconds=10.0,
+                narrator_attention_gate_enabled=False,
             ),
         )
         self._config_service = _RecordingConfigService()
@@ -342,6 +349,41 @@ async def test_narrator_settings_dwell_out_of_bounds_rejected() -> None:
         assert result.is_err(), f"expected Err for {bad!r}"
     assert plugin._cfg.narrator.narrator_dwell_min_seconds == 10.0
     assert plugin._config_service.dwell_calls == []
+
+
+# ─── ТЗ 29.11: тумблер алгоритма сопровождения (attention gate) ───────────
+
+
+@pytest.mark.asyncio
+async def test_narrator_settings_attention_gate_persists_without_name_error() -> None:
+    """NameError `STORE_NARRATOR_ATTENTION_GATE_ENABLED` больше не возникает."""
+    plugin = _FakeNarratorPlugin()
+    result = await plugin.galgame_set_narrator_settings(attention_gate_enabled=True)
+    assert result.is_ok(), f"expected Ok, got {result!r}"
+    assert plugin._cfg.narrator.narrator_attention_gate_enabled is True
+    assert plugin._config_service.attention_calls == [True]
+    assert result.value["narrator_attention_gate_enabled"] is True
+    assert "режим внимания" in result.value["summary"]
+
+
+@pytest.mark.asyncio
+async def test_narrator_settings_attention_gate_toggle_off() -> None:
+    plugin = _FakeNarratorPlugin()
+    plugin._cfg.narrator.narrator_attention_gate_enabled = True
+    result = await plugin.galgame_set_narrator_settings(attention_gate_enabled=False)
+    assert result.is_ok(), f"expected Ok, got {result!r}"
+    assert plugin._cfg.narrator.narrator_attention_gate_enabled is False
+    assert plugin._config_service.attention_calls == [False]
+    assert result.value["narrator_attention_gate_enabled"] is False
+
+
+@pytest.mark.asyncio
+async def test_narrator_settings_attention_gate_noop_when_unchanged() -> None:
+    plugin = _FakeNarratorPlugin()
+    result = await plugin.galgame_set_narrator_settings(attention_gate_enabled=False)
+    assert result.is_ok(), f"expected Ok, got {result!r}"
+    assert plugin._config_service.attention_calls == []
+    assert result.value["narrator_attention_gate_enabled"] is False
 
 
 # ─── R1: статистика бенчмарка ─────────────────────────────────────────────

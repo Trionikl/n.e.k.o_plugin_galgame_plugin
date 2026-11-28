@@ -36,6 +36,11 @@ from .models import (
     json_copy,
 )
 from .reader import normalize_text
+from .ocr_filter_profiles import (
+    FILTER_PROFILE_MMO_RELAXED,
+    heuristics_label as _filter_heuristics_label,
+    resolve_filter_profile as _resolve_filter_profile,
+)
 from .screen_classifier import (
     ScreenClassification,
     classify_screen_from_ocr,
@@ -119,6 +124,7 @@ from .ocr_runtime_types import (
     _filter_boxes_to_region,
     _fix_ocr_punctuation_confusion,
     _looks_like_game_overlay_normalized_text,
+    _looks_like_mmo_relaxed_dialogue_normalized_text,
     _looks_like_noise_normalized_text,
     _looks_like_ocr_dialogue_normalized_text,
     _looks_like_self_ui_text,
@@ -529,11 +535,7 @@ class TextMixin:
         if _looks_like_self_ui_text(raw_text):
             return classification
         _content_text, cleaned_text = self._clean_ocr_dialogue_for_emit(raw_text)
-        if (
-            _looks_like_noise_normalized_text(cleaned_text)
-            or _looks_like_game_overlay_normalized_text(cleaned_text)
-            or not _looks_like_ocr_dialogue_normalized_text(cleaned_text)
-        ):
+        if self._dialogue_evidence_rejection_reason(cleaned_text):
             return classification
         _speaker, candidate_text = OcrReaderBridgeWriter._split_speaker_text(cleaned_text)
         current_key = _ocr_stability_key(current_text)
@@ -980,6 +982,60 @@ class TextMixin:
         )
 
 
+    def _active_filter_profile(self) -> str:
+        """ТЗ 29.11: активный профиль фильтрации под целевой процесс.
+
+        Кэшируется по (профиль, процесс); при смене окна игры пишет в трейс
+        событие ``Profile activated`` для диагностики молчания в MMO.
+        """
+        target = self._attached_window
+        process_name = (
+            str(target.process_name or "")
+            if target is not None
+            else str(
+                self._runtime.effective_process_name
+                or self._runtime.process_name
+                or ""
+            )
+        )
+        profile = _resolve_filter_profile(process_name)
+        cache = getattr(self, "_active_filter_profile_cache", None)
+        if cache != (profile, process_name):
+            self._active_filter_profile_cache = (profile, process_name)
+            try:
+                _trace_log_write(
+                    "TARGET",
+                    "Profile activated",
+                    {
+                        "process": process_name,
+                        "profile": profile,
+                        "heuristics": _filter_heuristics_label(profile),
+                    },
+                )
+            except Exception:
+                pass
+        return profile
+
+
+    def _dialogue_evidence_rejection_reason(self, cleaned_text: str) -> str:
+        """'' — текст проходит; иначе конкретная причина отбора.
+
+        ТЗ 29.11: вместо одной безликой строки «шум / не диалог / оверлей»
+        в лог попадает конкретная причина + активный профиль.
+        """
+        if _looks_like_noise_normalized_text(cleaned_text):
+            return "noise"
+        if _looks_like_game_overlay_normalized_text(cleaned_text):
+            return "overlay"
+        if self._active_filter_profile() == FILTER_PROFILE_MMO_RELAXED:
+            if not _looks_like_mmo_relaxed_dialogue_normalized_text(cleaned_text):
+                return "no_dialogue_layout"
+            return ""
+        if not _looks_like_ocr_dialogue_normalized_text(cleaned_text):
+            return "no_dialogue_layout"
+        return ""
+
+
     def _clean_ocr_dialogue_for_emit(self, raw_text: str) -> tuple[str, str]:
         content_text = _drop_ocr_chrome_noise_lines(
             raw_text,
@@ -1029,20 +1085,18 @@ class TextMixin:
         rapidocr_active: bool = False,
     ) -> bool:
         content_text, cleaned_text = self._clean_ocr_dialogue_for_emit(raw_text)
-        if (
-            _looks_like_noise_normalized_text(cleaned_text)
-            or _looks_like_game_overlay_normalized_text(cleaned_text)
-            or not _looks_like_ocr_dialogue_normalized_text(cleaned_text)
-        ):
+        reject_reason = self._dialogue_evidence_rejection_reason(cleaned_text)
+        if reject_reason:
             try:
                 from .trace_log import trace as _trace_log_write
                 _trace_log_write(
                     "OCR",
-                    "Распознанный текст отклонен (шум / не диалог / оверлей)",
+                    "Line dropped",
                     {
-                        "raw_text": raw_text[:120],
-                        "cleaned_text": cleaned_text[:120],
-                        "reason": "dialogue_evidence_rejected",
+                        "raw_preview": raw_text[:120],
+                        "cleaned_preview": cleaned_text[:120],
+                        "reason": reject_reason,
+                        "profile": self._active_filter_profile(),
                     },
                 )
             except Exception:

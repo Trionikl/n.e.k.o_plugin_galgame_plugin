@@ -6992,11 +6992,21 @@ function renderPipelineMonitorModern(values) {
     let state = 'idle';
     if (cp.paused) {
       state = 'paused';
-      // ТЗ 28.11 UI3: различаем ручную паузу и паузу фокуса по pause_kind.
-      const manualPause = String(cp.pause_kind || '').toLowerCase() !== 'window_not_foreground';
+      // ТЗ 28.11 UI3: различаем виды паузы по pause_kind.
+      // ТЗ 29.11: ручной считается ТОЛЬКО явная пауза пользователя
+      // ('user'/'paused_by_user'); read_only, screen_safety и
+      // ocr_unavailable — не ручные и получают свои подписи.
+      const kind = String(cp.pause_kind || '').toLowerCase();
+      const manualPause = (kind === 'user' || kind === 'paused_by_user');
       text = manualPause
         ? uiT('ui.pipeline.status.paused_manual', '⏸ пауза (вручную)')
-        : uiT('ui.pipeline.status.paused', '⏸ пауза (окно не в фокусе)');
+        : kind === 'screen_safety'
+          ? uiT('ui.pipeline.status.paused_safety', '⏸ пауза (безопасность экрана)')
+          : kind === 'ocr_unavailable'
+            ? uiT('ui.pipeline.status.paused_ocr', '⏸ пауза (OCR недоступен)')
+            : kind === 'read_only'
+              ? uiT('ui.pipeline.status.paused_readonly', '⏸ режим компаньона (окно не в фокусе)')
+              : uiT('ui.pipeline.status.paused', '⏸ пауза (окно не в фокусе)');
     } else if (!step) {
       state = 'idle';
       text = uiT('ui.pipeline.status.idle', '— ожидание текста —');
