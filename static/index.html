@@ -1067,6 +1067,9 @@
             <div class="m-advanced-actions">
               <button id="mOcrBenchmarkBtn" class="m-btn" type="button"
                 title="Замерить скорость обоих OCR-движков на 30 живых кадров с текущего окна игры."
+                data-tip="Замеряет скорость WinOCR и RapidOCR (DirectML) на 30 живых кадрах с текущего окна. Итог — таблица среднее/медиана мс."
+                data-tip-on="Запустится замер до минуты; результаты появятся таблицей ниже."
+                data-tip-off="Замер не выполняется."
                 data-i18n="ui.advanced.benchmark.button">⏱️ Запустить бенчмарк</button>
             </div>
             <div id="mOcrBenchmarkResult" class="m-benchmark-result" hidden>
@@ -1087,6 +1090,9 @@
               <div class="m-advanced-actions">
                 <button id="mSoundCheckBtn" class="m-btn" type="button"
                   title="Озвучить короткую тестовую фразу текущим голосом спутницы — проверка TTS-канала без запуска игры."
+                  data-tip="Озвучивает короткую тестовую фразу текущим голосом спутницы — проверка TTS-канала без запуска игры. Режим должен быть отличен от «Выключить»."
+                  data-tip-on="Тестовая фраза отправится в текущий TTS-канал."
+                  data-tip-off="Проверка не выполняется."
                   data-i18n="ui.advanced.soundcheck.button">🔔 Проверить звук</button>
               </div>
               <small class="field-note" data-i18n="ui.advanced.soundcheck.note">Отправляет тестовую фразу в текущий TTS-канал (Через Агента / Напрямую). Режим должен быть отличен от «Выключить».</small>
@@ -1098,8 +1104,15 @@
               <div class="m-advanced-actions">
                 <input type="number" id="mDwellInput" class="m-number-input" min="1" max="120" step="1" value="10"
                   title="Задержка перед озвучкой реплики в режиме Рассказчик: текст должен оставаться стабильным указанное число секунд."
+                  data-tip="Задержка озвучки (dwell): озвучивать после N секунд стабильного текста (1–120 с), действует в режиме Рассказчик."
+                  data-tip-on="Новое значение применится после «Сохранить»."
+                  data-tip-off="Останется прежнее значение."
                   data-i18n-title="ui.advanced.dwell.input_title" />
-                <button id="mDwellSaveBtn" class="m-btn m-btn-primary" type="button" data-i18n="ui.button.save">Сохранить</button>
+                <button id="mDwellSaveBtn" class="m-btn m-btn-primary" type="button" data-i18n="ui.button.save"
+                  data-tip="Применить новое значение задержки озвучки."
+                  data-tip-on="Задержка сохранена и применяется к следующей реплике."
+                  data-tip-off="Изменения останутся локальными."
+                  >Сохранить</button>
               </div>
               <small class="field-note" data-i18n="ui.advanced.dwell.note">Задержка (1–120 c) действует в режиме Рассказчик: реплика озвучивается, если продержалась на экране указанное время. Меньше — быстрее реакция, больше — пропускает мимолётный текст.</small>
             </div>
@@ -1108,9 +1121,15 @@
             <div class="m-seg" id="mCompanionAlgSwitch" role="radiogroup" aria-label="Алгоритм сопровождения">
               <button class="m-seg-btn" data-alg="periodic" type="button"
                 title="Отвечать периодически: не чаще, чем раз в N секунд (интервал задаётся в «Частоте ответов агента»)."
+                data-tip="Периодический режим: агент отвечает не чаще, чем раз в N секунд. Интервал задаётся в «Частоте ответов агента»."
+                data-tip-on="Агент отвечает по таймеру частоты ответов."
+                data-tip-off="Переключите на «Внимание» для вероятностного гейта."
                 >Периодический</button>
               <button class="m-seg-btn" data-alg="attention" type="button"
                 title="Трёхслойное внимание: случайные DEEP (развёрнуто) / GLANCE (коротко) / IGNORE (молчание) с паузой усталости."
+                data-tip="Режим внимания: вероятностный гейт DEEP (развёрнуто) / GLANCE (коротко) / IGNORE (молчание) с паузой усталости между ответами."
+                data-tip-on="Агент решает сам: ответить развернуто, коротко или промолчать."
+                data-tip-off="Переключите на «Периодический» для ответов по таймеру."
                 >Внимание</button>
             </div>
             <small class="field-note">Периодический — ответ раз в N сек (частота в «Частоте ответов агента»). Внимание — вероятностный гейт DEEP/GLANCE/IGNORE с паузой усталости между ответами.</small>
@@ -1203,6 +1222,6 @@
   </div>
 
   <script src="./i18n.js?v=20260509-ui-i18n-storage-locale"></script>
-  <script src="./main.js?v=20261128-ui2"></script>
+  <script src="./main.js?v=20261128-ui3"></script>
 </body>
 </html>

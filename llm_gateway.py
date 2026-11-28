@@ -788,6 +788,25 @@ class LLMGateway:
             self._repeat_guard.record(result)
             return result
 
+        # ТЗ 28.11 UI3: срабатывание fuzzy-дедупа фиксируем в trace с
+        # коэффициентом схожести (DEDUP).
+        try:
+            sim = float(self._repeat_guard.similarity(result))
+        except Exception:
+            sim = -1.0
+        try:
+            _trace_log_write(
+                "DEDUP",
+                "Повтор ответа подавлен нечётким сравнением",
+                {
+                    "operation": operation,
+                    "similarity": round(sim, 3) if sim >= 0 else None,
+                    "threshold": round(threshold, 3),
+                },
+            )
+        except Exception:
+            pass
+
         retry_context = _json_payload_copy(context)
         retry_context["_anti_repeat_instruction"] = (
             "The previous agent reply was too similar to a recent reply. "
@@ -1045,11 +1064,36 @@ class LLMGateway:
         except Exception:
             pass
         if not isinstance(response.value, dict):
+            # ТЗ 28.11 UI3: не-объектный payload от LLM-entry фиксируем в trace.
+            try:
+                _trace_log_write(
+                    "LLM_ERR",
+                    f"ошибка парсинга ответа LLM (entry {target_entry_ref})",
+                    {
+                        "operation": operation,
+                        "detail": "target entry returned non-object payload",
+                        "payload_type": type(response.value).__name__,
+                    },
+                )
+            except Exception:
+                pass
             return degraded("invalid_result: target entry returned non-object payload")
 
         try:
             return validate(dict(response.value))
         except Exception as exc:
+            # ТЗ 28.11 UI3: падение валидации/парсинга ответа LLM фиксируем.
+            try:
+                _trace_log_write(
+                    "LLM_ERR",
+                    f"ошибка парсинга ответа LLM (entry {target_entry_ref})",
+                    {
+                        "operation": operation,
+                        "detail": str(exc)[:200],
+                    },
+                )
+            except Exception:
+                pass
             return degraded(f"invalid_result: {exc}")
 
     async def _call_internal_backend(

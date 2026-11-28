@@ -4419,6 +4419,15 @@ const INSPECTOR_DATA = [
   { selector: '#traceClearBtn, #mTraceClearBtn', title: 'Очистить trace-лог', desc: 'Обнуляет текущий файл galgame_trace.log (запись продолжается, если включена).', on: 'Файл очищается, счётчики логов сбрасываются.', off: 'Лог сохранится как есть.' },
   { selector: '#refreshBtn', title: '«Обновить всё»', desc: 'Запрашивает свежий статус плагина: окно, захват, настройки, агент и телеметрию за один проход.', on: 'Вся панель обновляется из текущих данных плагина.', off: 'Данные не запрашиваются.' },
   { selector: '#mWindowSelectBtn', title: 'Окно игры (70/30)', desc: 'Кнопка «Выбрать» открывает выбор OCR-окна. Название текущего окна показывается бейджем в шапке, когда захват активен.', on: 'Захват и OCR работают по выбранному окну.', off: 'Без окна реплики не распознаются.' },
+  // ТЗ 28.11 UI3: покрытие справкой остальных элементов пульта 70/30.
+  { selector: '#mPlaybackSwitch .m-seg-btn[data-playback="companion"]', title: 'Режим «Сопровождение» (пульт)', desc: 'Спутница сама решает, когда ответить репликой. Долгие повествования остаются без голоса — движок молчит, пока LLM не захочет вмешаться.', on: 'Композитный режим: companion + pipeline agent + захват ON.', off: 'Выберите другой режим или «Выключить».' },
+  { selector: '#mPlaybackSwitch .m-seg-btn[data-playback="narrator"]', title: 'Режим «Рассказчик» (пульт)', desc: 'Каждая стабильная реплика озвучивается после паузы (задержка настраивается в Расширенных настройках → Сопровождение). Длинные монологи не теряются.', on: 'Композитный режим: narrator + pipeline direct + захват ON.', off: 'Выберите другой режим или «Выключить».' },
+  { selector: '#mPlaybackSwitch .m-seg-btn[data-playback="off"], #mPlaybackSwitch', title: '«Выключить» (пульт)', desc: 'Полная остановка сопровождения: silent + pipeline off + захват OFF. Захват и OCR продолжают работать, но голос и реакции спутницы отключаются.', on: 'Голос и реакции спутницы отключены.', off: 'Нажмите «Сопровождение» или «Рассказчик», чтобы включить озвучку.' },
+  { selector: '#mCompanionAlgSwitch .m-seg-btn[data-alg="periodic"]', title: 'Алгоритм: Периодический', desc: 'Отвечать периодически: не чаще, чем раз в N секунд (интервал задаётся в «Частоте ответов агента»).', on: 'Агент отвечает по таймеру частоты ответов.', off: 'Переключите на «Внимание» для вероятностного гейта.' },
+  { selector: '#mCompanionAlgSwitch .m-seg-btn[data-alg="attention"]', title: 'Алгоритм: Внимание', desc: 'Трёхслойное вероятностное внимание: случайные DEEP (развёрнуто) / GLANCE (коротко) / IGNORE (молчание) с паузой усталости между ответами.', on: 'Агент решает сам: ответить развернуто, коротко или промолчать.', off: 'Переключите на «Периодический» для ответов по таймеру.' },
+  { selector: '#mOcrBenchmarkBtn', title: 'Бенчмарк OCR', desc: 'Замеряет скорость обоих OCR-движков (WinOCR и RapidOCR/DirectML) на 30 живых кадрах с текущего окна игры. Итог — таблица среднее/медиана мс.', on: 'Запустится замер до минуты; результаты появятся таблицей ниже.', off: 'Замер не выполняется.' },
+  { selector: '#mSoundCheckBtn', title: 'Проверка звука', desc: 'Озвучивает короткую тестовую фразу текущим голосом спутницы — проверка TTS-канала без запуска игры. Режим должен быть отличен от «Выключить».', on: 'Тестовая фраза отправится в текущий TTS-канал.', off: 'Проверка не выполняется.' },
+  { selector: '#mDwellInput, #mDwellSaveBtn', title: 'Задержка озвучки (dwell)', desc: 'Озвучивать после N секунд стабильного текста (1–120 с), действует в режиме Рассказчик. Меньше — быстрее реакция, больше — пропускает мимолётный текст.', on: 'Новое значение применится после «Сохранить».', off: 'Останется прежнее значение.' },
   { selector: '#ocrCaptureToggleBtn', title: 'Захват и OCR: вкл/выкл', desc: 'Глобальный тумблер захвата окна и распознавания. Отключается в простое, чтобы не грузить CPU/GPU.', on: 'Плагин начинает снимать кадр и распознавать текст.', off: 'Захват и OCR останавливаются, CPU/GPU разгружаются.' },
   { selector: '#mTeleEngine', title: 'Телеметрия: Движок', desc: 'Фактический бэкенд захвата (dxcam/mss/pyautogui). Суффикс «(временно)» = fallback с DXcam на MSS; после возврата окна на передний план DXcam включится автоматически.', on: 'Показывает, каким бэкендом сейчас снимается кадр.', off: 'Строка пустая, пока нет статуса.' },
   { selector: '#mTeleWindow', title: 'Телеметрия: Окно', desc: 'Название целевого окна и наличие фокуса (фокус нужен DXcam-захвату).', on: 'Показывает активное окно захвата.', off: 'Останется «—», пока окно не выбрано.' },
@@ -4672,10 +4681,11 @@ function derivePlaybackFromStatus(status = {}) {
   const capture = hasCaptureFlag ? status.capture_enabled !== false : true;
   if (mode === 'companion' && pipeline === 'agent' && capture) return 'companion';
   if (mode === 'narrator' && pipeline === 'direct' && capture) return 'narrator';
-  // «Выключить» (ТЗ: фикс подсветки): mode silent + pipeline off. Флаг
-  // capture_enabled может отсутствовать в старых снапшотах — не требуем
-  // его жёстко, иначе кнопка никогда не подсвечивается.
-  if (mode === 'silent' && pipeline === 'off' && (!hasCaptureFlag || !capture)) return 'off';
+  // «Выключить» (ТЗ 28.11 UI3): mode silent + pipeline off. Флаг
+  // capture_enabled может прийти в статусе с задержкой (гонка RPC), поэтому
+  // НЕ блокируем им подсветку: сочетание silent+off — однозначный признак
+  // выключенного состояния.
+  if (mode === 'silent' && pipeline === 'off') return 'off';
   // Промежуточное состояние (комбинация не из трёх пресетов): подсветку
   // не показываем, но кнопки остаются активными.
   return '';
@@ -6982,7 +6992,11 @@ function renderPipelineMonitorModern(values) {
     let state = 'idle';
     if (cp.paused) {
       state = 'paused';
-      text = uiT('ui.pipeline.status.paused', '⏸ пауза (окно не в фокусе)');
+      // ТЗ 28.11 UI3: различаем ручную паузу и паузу фокуса по pause_kind.
+      const manualPause = String(cp.pause_kind || '').toLowerCase() !== 'window_not_foreground';
+      text = manualPause
+        ? uiT('ui.pipeline.status.paused_manual', '⏸ пауза (вручную)')
+        : uiT('ui.pipeline.status.paused', '⏸ пауза (окно не в фокусе)');
     } else if (!step) {
       state = 'idle';
       text = uiT('ui.pipeline.status.idle', '— ожидание текста —');
@@ -10160,6 +10174,9 @@ document.getElementById('mDwellSaveBtn')?.addEventListener('click', async () => 
 
 // ТЗ 28.11: переключатель алгоритма сопровождения
 // (периодический интервал <-> трёхслойное вероятностное внимание).
+// ТЗ 28.11 UI3: optimistic UI — подсветка ставится мгновенно по клику,
+// на время RPC кнопки блокируются; при ошибке состояние откатывается
+// к последнему известному из статуса.
 const mCompanionAlgSwitch = document.getElementById('mCompanionAlgSwitch');
 mCompanionAlgSwitch?.querySelectorAll('.m-seg-btn').forEach((btn) => {
   btn.addEventListener('click', async () => {
@@ -10167,12 +10184,16 @@ mCompanionAlgSwitch?.querySelectorAll('.m-seg-btn').forEach((btn) => {
       return;
     }
     const attention = btn.dataset.alg === 'attention';
-    mCompanionAlgSwitch.querySelectorAll('.m-seg-btn').forEach((el) => { el.disabled = true; });
+    const prevAttention = Boolean(latestStatus?.narrator_attention_gate_enabled);
+    const algButtons = mCompanionAlgSwitch.querySelectorAll('.m-seg-btn');
+    // Optimistic: мгновенная подсветка выбранной кнопки.
+    algButtons.forEach((el) => {
+      el.disabled = true;
+      el.classList.toggle('active', el === btn);
+    });
+    btn.classList.add('is-loading');
     try {
       const result = await callPlugin('galgame_set_narrator_settings', { attention_gate_enabled: attention });
-      mCompanionAlgSwitch.querySelectorAll('.m-seg-btn').forEach((el) => {
-        el.classList.toggle('active', el === btn);
-      });
       setFlash(
         String(result?.summary || '').trim()
         || (attention
@@ -10182,9 +10203,14 @@ mCompanionAlgSwitch?.querySelectorAll('.m-seg-btn').forEach((btn) => {
       );
       if (latestStatus) latestStatus.narrator_attention_gate_enabled = attention;
     } catch (error) {
+      // Откат подсветки к прежнему состоянию из статуса.
+      algButtons.forEach((el) => {
+        el.classList.toggle('active', (el.dataset.alg === 'attention') === prevAttention);
+      });
       setFlash(`Не удалось переключить алгоритм: ${error instanceof Error ? error.message : String(error)}`, 'error');
     } finally {
-      mCompanionAlgSwitch.querySelectorAll('.m-seg-btn').forEach((el) => { el.disabled = false; });
+      btn.classList.remove('is-loading');
+      algButtons.forEach((el) => { el.disabled = false; });
     }
   });
 });

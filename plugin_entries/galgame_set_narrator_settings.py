@@ -177,6 +177,18 @@ class _GalgameSetNarratorSettingsMixin:
         )
 
         try:
+            if attention_applied is not None:
+                # ТЗ 28.11 UI3: смену алгоритма логируем отдельно от частоты.
+                _trace_log_write(
+                    "UI",
+                    "Алгоритм сопровождения изменён: "
+                    + ("внимание (DEEP/GLANCE/IGNORE)" if attention_final
+                       else "периодический"),
+                    {
+                        "old_attention": old_attention,
+                        "new_attention": attention_final,
+                    },
+                )
             _trace_log_write(
                 "UI",
                 "Изменена частота ответов агента",

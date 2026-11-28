@@ -40,6 +40,26 @@ class ResponseRepeatGuard:
                 return True
         return False
 
+    def similarity(self, response: dict[str, Any]) -> float:
+        """ТЗ 28.11 UI3: максимальная схожесть ответа с недавними (0..1).
+
+        Используется для trace-логирования: 1.0 означает точное совпадение
+        fingerprint, иначе — максимум SequenceMatcher.ratio по недавним.
+        """
+        fingerprint = _stable_json_fingerprint(response)
+        best = 0.0
+        for item in self._recent:
+            if fingerprint == str(item.get("fingerprint") or ""):
+                return 1.0
+            previous = item.get("response")
+            try:
+                score = float(_response_similarity(response, previous))
+            except Exception:
+                score = 0.0
+            if score > best:
+                best = score
+        return best
+
     def record(self, response: dict[str, Any]) -> None:
         payload = _json_payload_copy(response)
         self._recent.append(

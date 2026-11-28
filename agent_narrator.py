@@ -552,8 +552,9 @@ class GalgameNarratorMixin:
             hashes = self._ensure_narrator_hashes()
             if h in hashes:
                 _drop("duplicate_hash")
+                # ТЗ 28.11 UI3: точный дубликат — similarity 1.0.
                 self._narrator_trace(
-                    f"dropped: duplicate_unchanged_stable "
+                    f"dropped: duplicate_unchanged_stable sim=1.00 "
                     f"text={_narrator_bounded_text(text)}"
                 )
                 continue

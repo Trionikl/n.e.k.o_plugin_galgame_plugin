@@ -574,9 +574,11 @@ class GalgameLLMBackend:
         try:
             from .trace_log import trace as _trace_log_write
 
+            # ТЗ 28.11 UI3: ответ LLM пишем в LLM_RESP с HTTP-статусом,
+            # если он доступен в response_metadata (LangChain AIMessage).
             _trace_log_write(
-                "LLM",
-                f"LLM-инференс завершён: {operation} (tier={model_role or 'default'})",
+                "LLM_RESP",
+                f"LLM-ответ получен: {operation} (tier={model_role or 'default'})",
                 {
                     "operation": operation,
                     "model": model,
@@ -609,6 +611,31 @@ class GalgameLLMBackend:
                 raise
             except Exception as exc:
                 last_exc = exc
+                # ТЗ 28.11 UI3: каждая неудачная попытка LLM-вызова пишется
+                # в trace (LLM_ERR) — таймауты, сетевые сбои, HTTP-ошибки.
+                try:
+                    from .trace_log import trace as _trace_err_log
+
+                    is_timeout = isinstance(
+                        exc, (asyncio.TimeoutError, TimeoutError),
+                    )
+                    _trace_err_log(
+                        "LLM_ERR",
+                        (
+                            "Сетевой таймаут LLM"
+                            if is_timeout
+                            else f"LLM-запрос упал (попытка {attempt + 1}/{_LLM_CALL_MAX_ATTEMPTS})"
+                        ),
+                        {
+                            "operation": model_role,
+                            "attempt": attempt + 1,
+                            "max_attempts": _LLM_CALL_MAX_ATTEMPTS,
+                            "error_type": type(exc).__name__,
+                            "message": str(exc)[:200],
+                        },
+                    )
+                except Exception:
+                    pass
                 if attempt >= _LLM_CALL_MAX_ATTEMPTS - 1:
                     raise
                 delay = _LLM_CALL_RETRY_BASE_DELAY_SECONDS * (2 ** attempt)

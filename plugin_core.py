@@ -3429,6 +3429,7 @@ class GalgamePlugin(
                 ).strip().lower()
                 payload["companion_pipeline"] = self._companion_pipeline_payload(
                     paused=pause_kind not in {"", "none"},
+                    pause_kind=pause_kind,
                     payload=payload,
                 )
                 payload["narrator_respond_min_interval_seconds"] = float(
@@ -3468,6 +3469,7 @@ class GalgamePlugin(
         self,
         *,
         paused: bool = False,
+        pause_kind: str = "",
         payload: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """R9 (ТЗ 27.11.2026): снапшот текущего шага конвейера сопровождения.
@@ -3477,47 +3479,46 @@ class GalgamePlugin(
         стабильности). ``paused`` отражает паузу сопровождения для подсказки
         в Live-мониторе.
 
-        ТЗ 28.11.2026 (анти-залипание плашки): ранее paused считался по
-        agent_pause_kind, который сбрасывается только при следующем пересчёте
-        статуса агента — плашка «пауза (окно не в фокусе)» оставалась висеть
-        после возврата в игру. Теперь пауза показывается только по ФАКТУ:
-        либо ручная пауза (pause_kind == "user"), либо агент в паузе фокуса
-        И окно реально не на переднем плане (живой flag
-        ocr_reader_runtime.target_is_foreground, обновляется каждый OCR-тик).
+        ТЗ 28.11.2026 UI3 (исправление анти-залипания): предыдущая версия была
+        логически инвертирована — при focus-паузе агента и ВЕРНУВШЕМСЯ фокусе
+        (target_fg=True) условие «paused and target_fg» трактовало паузу как
+        ручную и оставляло плашку висеть вечно. Новая логика по факту pause_kind:
+        - user / screen_safety — ручные/безопасные паузы, показываем всегда;
+        - фокус-паузы (window_not_foreground и прочие) — показываем только если
+          окно реально не на переднем плане (живой flag
+          ocr_reader_runtime.target_is_foreground, обновляется каждый OCR-тик).
         """
-        effective_paused = bool(paused)
-        if effective_paused:
-            runtime = (
-                payload.get("ocr_reader_runtime")
-                if isinstance(payload, dict)
-                else None
+        pause_kind = str(pause_kind or "").strip().lower()
+        runtime = (
+            payload.get("ocr_reader_runtime")
+            if isinstance(payload, dict)
+            else None
+        )
+        target_fg = True
+        if isinstance(runtime, dict):
+            raw_fg = runtime.get(
+                "input_target_foreground",
+                runtime.get("target_is_foreground", True),
             )
-            target_fg = True
-            if isinstance(runtime, dict):
-                raw_fg = runtime.get(
-                    "input_target_foreground",
-                    runtime.get("target_is_foreground", True),
-                )
-                try:
-                    target_fg = bool(raw_fg)
-                except Exception:
-                    target_fg = True
+            try:
+                target_fg = bool(raw_fg)
+            except Exception:
+                target_fg = True
+        if pause_kind in {"user", "screen_safety", "paused_by_user"}:
+            # Ручная пауза / пауза безопасности — видимая всегда.
+            effective_paused = True
+        elif pause_kind in {"", "none"}:
+            effective_paused = False
         else:
-            target_fg = True
-        # «Залипшая» пауза фокуса: агент ещё не пересчитал статус, но окно
-        # уже снова активно — показываем активность, а не паузу.
-        agent_pause_paused_by_focus = paused and not target_fg
-        manual_pause = False
-        if paused and target_fg:
-            # Ручная пауза / прочие виды пауз остаются видимыми.
-            manual_pause = True
-        effective_paused = manual_pause or agent_pause_paused_by_focus
+            # Фокус-паузы и прочие виды: только при реальном отсутствии фокуса.
+            effective_paused = not target_fg
         snapshot: dict[str, Any] = {
             "step": "",
             "line_id": "",
             "outcome": "",
             "detail": "",
             "paused": bool(effective_paused),
+            "pause_kind": str(pause_kind),
         }
         agent = self._game_agent
         if agent is not None:
