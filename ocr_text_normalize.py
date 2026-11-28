@@ -511,18 +511,65 @@ def _ocr_stability_key(text: str) -> str:
     return _OCR_STABILITY_IGNORED_CHARS_RE.sub("", normalized)
 
 
+def _bounded_levenshtein(left: str, right: str, *, limit: int = 2) -> int:
+    """Расстояние Левенштейна с ранней отсечкой (banded, O(n*limit)).
+
+    Возвращает limit+1, если расстояние заведомо превышает limit — полный
+    расчёт не нужен: дедупликация интересует только «опечатки в 1–2 символа».
+    Две строки DP: устойчивые реплики короткие (<200 символов), память не
+    критична, но ранний выход экономит CPU на каждое сравнение.
+    """
+    if left == right:
+        return 0
+    len_left = len(left)
+    len_right = len(right)
+    if abs(len_left - len_right) > limit:
+        return limit + 1
+    if len_left == 0:
+        return len_right
+    if len_right == 0:
+        return len_left
+    previous = list(range(len_right + 1))
+    for i in range(1, len_left + 1):
+        current = [i] + [0] * len_right
+        row_min = i
+        left_char = left[i - 1]
+        for j in range(1, len_right + 1):
+            cost = 0 if left_char == right[j - 1] else 1
+            value = min(
+                previous[j] + 1,      # удаление
+                current[j - 1] + 1,   # вставка
+                previous[j - 1] + cost,  # замена
+            )
+            current[j] = value
+            if value < row_min:
+                row_min = value
+        if row_min > limit:
+            return limit + 1
+        previous = current
+    return previous[len_right]
+
+
 def _ocr_stability_keys_match(left: str, right: str) -> bool:
+    """Нечёткое совпадение стабильных реплик (дедупликация OCR-дребезга).
+
+    ТЗ 28.11: OCR ошибается в 1–2 символах от кадра к кадру — точное
+    сравнение ключей порождало спам «новых» реплик из той же фразы.
+    Теперь: banded-Левенштейн с допуском max(1, 8% длины), ограничен 2.
+    Разная длина до 5% больше не блокирует сравнение (потерянные хвостовые
+    символы и склейки слов — типовой артефакт WinOCR).
+    """
     left_key = str(left or "")
     right_key = str(right or "")
     if not left_key or not right_key:
         return False
     if left_key == right_key:
         return True
-    if len(left_key) == len(right_key) and len(left_key) >= 8:
-        distance = sum(1 for left_char, right_char in zip(left_key, right_key) if left_char != right_char)
-        allowed_distance = max(1, int(len(left_key) * 0.08))
-        return distance <= allowed_distance
-    return False
+    if abs(len(left_key) - len(right_key)) > max(2, int(len(left_key) * 0.05)):
+        return False
+    limit = max(1, min(2, int(len(left_key) * 0.08)))
+    distance = _bounded_levenshtein(left_key, right_key, limit=limit)
+    return distance <= limit
 
 
 def _prefer_ocr_stability_text(existing: str, current: str) -> str:

@@ -38,6 +38,18 @@ class _GalgameSoundCheckMixin:
     async def galgame_sound_check(self, phrase: str | None = None, **_) -> Any:
         if self._cfg is None:
             return Err(SdkError(self._not_configured_message()))
+        # ТЗ 28.11.2026: при выключенном канале озвучки честная ошибка вместо
+        # «queued»-тишины (раньше бэкенд молча пропускал фразу под видом Ok).
+        pipeline = str(
+            getattr(self._cfg, "tts_output_pipeline", "agent") or "agent"
+        ).strip().lower()
+        if pipeline == "off":
+            return Err(
+                SdkError(
+                    "проверка звука недоступна: канал озвучки выключен "
+                    "(режим «Выкл» в шапке пульта)"
+                )
+            )
         agent = getattr(self, "_game_agent", None)
         play_sound_check = getattr(agent, "play_sound_check_phrase", None)
         if not callable(play_sound_check):

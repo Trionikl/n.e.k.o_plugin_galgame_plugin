@@ -940,6 +940,17 @@ class LLMGateway:
         diagnostic = str(result.get("diagnostic") or "").strip()
         if diagnostic == _LOCAL_QUEUE_TIMEOUT_DIAGNOSTIC:
             return
+        # ТЗ 28.11.2026: модерация/цензура шлюза блокирует КОНКРЕТНЫЙ запрос
+        # (NSFW-сцена), а не провайдера целиком. Ставить общий backoff здесь
+        # нельзя — иначе после одного откровенного кадра вся сцена «болеет»
+        # 30+ секунд, и sanitize-эвфемизация не успевает помочь.
+        try:
+            from .llm_text_sanitizer import is_moderation_error
+
+            if is_moderation_error(diagnostic):
+                return
+        except Exception:
+            pass
         category = self._provider_backoff_category(diagnostic)
         if category is None:
             return
@@ -1075,6 +1086,20 @@ class LLMGateway:
     @staticmethod
     def _normalize_plugin_error(error: object) -> str:
         message = str(error or "plugin call failed").strip() or "plugin call failed"
+        # ТЗ 28.11.2026: модерация/цензура внешнего шлюза -> чистая русская
+        # диагностика вместо сырого ответа (в т.ч. китайского) — иначе текст
+        # шлюза попадает в degraded-результат и засоряет контекст сцены.
+        try:
+            from .llm_text_sanitizer import is_moderation_error
+
+            if is_moderation_error(message):
+                return (
+                    "moderation_blocked: сторонний шлюз отклонил контент "
+                    "(цензура/модерация). Сцена продолжается локально, "
+                    "текст будет эвфемизирован перед следующей отправкой."
+                )
+        except Exception:
+            pass
         category = LLMGateway._classify_plugin_error(error, message=message)
         if category == PluginErrorCategory.TIMEOUT:
             return f"timeout: {message}"

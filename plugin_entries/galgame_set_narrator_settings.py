@@ -18,6 +18,7 @@ from ._common import (
     tr,
 )
 from .galgame_set_reading_debounce import _coerce_float
+from ..models import STORE_NARRATOR_ATTENTION_GATE_ENABLED
 from ..models import STORE_NARRATOR_RESPOND_MIN_INTERVAL_SECONDS
 
 
@@ -50,6 +51,17 @@ class _GalgameSetNarratorSettingsMixin:
                     "minimum": 1.0,
                     "maximum": 120.0,
                 },
+                # ТЗ 28.11.2026: алгоритм сопровождения — трёхслойное
+                # вероятностное внимание (DEEP/GLANCE/IGNORE) вместо
+                # периодического интервала.
+                "attention_gate_enabled": {
+                    "type": "boolean",
+                    "description": (
+                        "True — вероятностное внимание (DEEP/GLANCE/IGNORE "
+                        "с усталостью), False — периодический режим "
+                        "(ответ раз в N секунд)."
+                    ),
+                },
             },
         },
         llm_result_fields=["summary"],
@@ -58,6 +70,7 @@ class _GalgameSetNarratorSettingsMixin:
         self,
         min_interval_seconds: float | None = None,
         dwell_min_seconds: float | None = None,
+        attention_gate_enabled: bool | None = None,
         **_,
     ):
         if self._cfg is None:
@@ -142,6 +155,27 @@ class _GalgameSetNarratorSettingsMixin:
                 self._cfg.narrator.narrator_dwell_min_seconds = old_dwell
                 return Err(SdkError(f"persist narrator dwell failed: {exc}"))
 
+        # ТЗ 28.11.2026: переключатель алгоритма сопровождения.
+        old_attention = bool(
+            getattr(self._cfg.narrator, "narrator_attention_gate_enabled", False)
+        )
+        attention_applied: bool | None = None
+        if attention_gate_enabled is not None and bool(attention_gate_enabled) != old_attention:
+            self._cfg.narrator.narrator_attention_gate_enabled = bool(attention_gate_enabled)
+            try:
+                self._config_service.persist_narrator_attention_gate(
+                    enabled=bool(attention_gate_enabled),
+                )
+                attention_applied = bool(attention_gate_enabled)
+            except Exception as exc:
+                self._cfg.narrator.narrator_attention_gate_enabled = old_attention
+                return Err(SdkError(f"persist narrator attention gate failed: {exc}"))
+        attention_final = (
+            attention_applied
+            if attention_applied is not None
+            else old_attention
+        )
+
         try:
             _trace_log_write(
                 "UI",
@@ -168,4 +202,10 @@ class _GalgameSetNarratorSettingsMixin:
             result_payload["summary"] += (
                 f" | dwell: озвучивать после {parsed_dwell:g} сек стабильного текста"
             )
+        result_payload["narrator_attention_gate_enabled"] = attention_final
+        result_payload["summary"] += (
+            " | сопровождение: режим внимания (DEEP/GLANCE/IGNORE)"
+            if attention_final
+            else " | сопровождение: периодический режим"
+        )
         return Ok(result_payload)

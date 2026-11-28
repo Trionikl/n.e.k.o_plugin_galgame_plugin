@@ -3428,7 +3428,8 @@ class GalgamePlugin(
                     payload.get("agent_pause_kind") or ""
                 ).strip().lower()
                 payload["companion_pipeline"] = self._companion_pipeline_payload(
-                    paused=pause_kind not in {"", "none"}
+                    paused=pause_kind not in {"", "none"},
+                    payload=payload,
                 )
                 payload["narrator_respond_min_interval_seconds"] = float(
                     getattr(
@@ -3446,6 +3447,14 @@ class GalgamePlugin(
                     )
                     or 0.0
                 )
+                # ТЗ 28.11.2026: текущий алгоритм сопровождения для UI-тумблера.
+                payload["narrator_attention_gate_enabled"] = bool(
+                    getattr(
+                        self._cfg.narrator,
+                        "narrator_attention_gate_enabled",
+                        False,
+                    )
+                )
             except Exception as exc:
                 _log_plugin_noncritical(
                     self.logger,
@@ -3455,20 +3464,60 @@ class GalgamePlugin(
                 )
         return to_msgpack_safe(payload)
 
-    def _companion_pipeline_payload(self, *, paused: bool = False) -> dict[str, Any]:
+    def _companion_pipeline_payload(
+        self,
+        *,
+        paused: bool = False,
+        payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         """R9 (ТЗ 27.11.2026): снапшот текущего шага конвейера сопровождения.
 
         Возвращает MessagePack-безопасный словарь (только примитивы): текущий
         шаг, outcome, line_id и необязательный detail (например, секунды
-        стабильности). ``paused`` отражает паузу сопровождения (окно не в
-        фокусе / ручная пауза) для подсказки в Live-мониторе.
+        стабильности). ``paused`` отражает паузу сопровождения для подсказки
+        в Live-мониторе.
+
+        ТЗ 28.11.2026 (анти-залипание плашки): ранее paused считался по
+        agent_pause_kind, который сбрасывается только при следующем пересчёте
+        статуса агента — плашка «пауза (окно не в фокусе)» оставалась висеть
+        после возврата в игру. Теперь пауза показывается только по ФАКТУ:
+        либо ручная пауза (pause_kind == "user"), либо агент в паузе фокуса
+        И окно реально не на переднем плане (живой flag
+        ocr_reader_runtime.target_is_foreground, обновляется каждый OCR-тик).
         """
+        effective_paused = bool(paused)
+        if effective_paused:
+            runtime = (
+                payload.get("ocr_reader_runtime")
+                if isinstance(payload, dict)
+                else None
+            )
+            target_fg = True
+            if isinstance(runtime, dict):
+                raw_fg = runtime.get(
+                    "input_target_foreground",
+                    runtime.get("target_is_foreground", True),
+                )
+                try:
+                    target_fg = bool(raw_fg)
+                except Exception:
+                    target_fg = True
+        else:
+            target_fg = True
+        # «Залипшая» пауза фокуса: агент ещё не пересчитал статус, но окно
+        # уже снова активно — показываем активность, а не паузу.
+        agent_pause_paused_by_focus = paused and not target_fg
+        manual_pause = False
+        if paused and target_fg:
+            # Ручная пауза / прочие виды пауз остаются видимыми.
+            manual_pause = True
+        effective_paused = manual_pause or agent_pause_paused_by_focus
         snapshot: dict[str, Any] = {
             "step": "",
             "line_id": "",
             "outcome": "",
             "detail": "",
-            "paused": bool(paused),
+            "paused": bool(effective_paused),
         }
         agent = self._game_agent
         if agent is not None:

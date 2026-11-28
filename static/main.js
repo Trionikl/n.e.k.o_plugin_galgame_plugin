@@ -7024,6 +7024,13 @@ function renderPipelineMonitorModern(values) {
     && values.narratorDwell > 0) {
     dwellInput.value = String(Math.round(values.narratorDwell));
   }
+  // ТЗ 28.11: зеркало активного алгоритма сопровождения в тумблере.
+  const algSwitch = document.getElementById('mCompanionAlgSwitch');
+  if (algSwitch) {
+    algSwitch.querySelectorAll('.m-seg-btn').forEach((el) => {
+      el.classList.toggle('active', (el.dataset.alg === 'attention') === Boolean(values.narratorAttentionGate));
+    });
+  }
 
   const ocrText = document.getElementById('mOcrText');
   if (ocrText) {
@@ -7187,6 +7194,7 @@ function renderPipelineMonitor() {
       : null,
     narratorDwell: Number(status.narrator_dwell_min_seconds ?? NaN),
     narratorRespondInterval: Number(status.narrator_respond_min_interval_seconds ?? NaN),
+    narratorAttentionGate: Boolean(status.narrator_attention_gate_enabled),
   });
 }
 
@@ -10083,19 +10091,28 @@ if (mAdvancedTabs) {
   });
 }
 
-// Пульт 70/30: проверка звука TTS-канала (ТЗ D1/R6, новый entry).
-document.getElementById('mSoundCheckBtn')?.addEventListener('click', async () => {
+// Пульт 70/30: проверка звука TTS-канала (ТЗ D1/R6).
+// ТЗ 28.11: живая обратная связь — флаш успеха/ошибки + блокировка кнопки
+// на время запроса (раньше результат уходил только в console.log).
+const mSoundCheckBtn = document.getElementById('mSoundCheckBtn');
+mSoundCheckBtn?.addEventListener('click', async () => {
+  mSoundCheckBtn.disabled = true;
   try {
     const result = await callPlugin('galgame_sound_check', {});
-    console.log('[galgame] sound check result', result);
+    const summary = String(result?.summary || '').trim();
+    setFlash(summary || uiT('ui.flash.sound_check_queued', 'Тестовая фраза поставлена в очередь TTS'), 'success');
   } catch (error) {
-    console.error('[galgame] sound check failed', error);
+    setFlash(`Проверка звука не выполнена: ${error instanceof Error ? error.message : String(error)}`, 'error');
+  } finally {
+    mSoundCheckBtn.disabled = false;
   }
 });
 
 // Пульт 70/30: dwell «Озвучивать после N секунд стабильного текста» (ТЗ R7).
+// ТЗ 28.11: визуальное подтверждение сохранения — флаш + блокировка кнопки.
 document.getElementById('mDwellSaveBtn')?.addEventListener('click', async () => {
   const input = document.getElementById('mDwellInput');
+  const saveBtn = document.getElementById('mDwellSaveBtn');
   if (!input || input.disabled) {
     return;
   }
@@ -10104,17 +10121,58 @@ document.getElementById('mDwellSaveBtn')?.addEventListener('click', async () => 
   if (!Number.isFinite(value) || value < 1 || value > 120) {
     input.classList.add('m-number-input-invalid');
     setTimeout(() => input.classList.remove('m-number-input-invalid'), 1200);
+    setFlash(uiT('ui.flash.dwell_invalid', 'Задержка должна быть числом от 1 до 120 секунд'), 'error');
     return;
   }
   input.disabled = true;
+  if (saveBtn) saveBtn.disabled = true;
   try {
-    await callPlugin('galgame_set_narrator_settings', { dwell_min_seconds: value });
+    const result = await callPlugin('galgame_set_narrator_settings', { dwell_min_seconds: value });
     input.value = String(Math.round(value));
+    setFlash(
+      uiTf('ui.flash.dwell_saved', 'Задержка сохранена: {n} с', { n: Math.round(value) }),
+      'success',
+    );
+    if (latestStatus && result && Number.isFinite(Number(result.narrator_dwell_min_seconds))) {
+      latestStatus.narrator_dwell_min_seconds = Number(result.narrator_dwell_min_seconds);
+    }
   } catch (error) {
-    console.error('[galgame] set narrator dwell failed', error);
+    setFlash(`Не удалось сохранить задержку: ${error instanceof Error ? error.message : String(error)}`, 'error');
   } finally {
     input.disabled = false;
+    if (saveBtn) saveBtn.disabled = false;
   }
+});
+
+// ТЗ 28.11: переключатель алгоритма сопровождения
+// (периодический интервал <-> трёхслойное вероятностное внимание).
+const mCompanionAlgSwitch = document.getElementById('mCompanionAlgSwitch');
+mCompanionAlgSwitch?.querySelectorAll('.m-seg-btn').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    if (!mCompanionAlgSwitch || btn.disabled) {
+      return;
+    }
+    const attention = btn.dataset.alg === 'attention';
+    mCompanionAlgSwitch.querySelectorAll('.m-seg-btn').forEach((el) => { el.disabled = true; });
+    try {
+      const result = await callPlugin('galgame_set_narrator_settings', { attention_gate_enabled: attention });
+      mCompanionAlgSwitch.querySelectorAll('.m-seg-btn').forEach((el) => {
+        el.classList.toggle('active', el === btn);
+      });
+      setFlash(
+        String(result?.summary || '').trim()
+        || (attention
+          ? 'Сопровождение: режим внимания (DEEP/GLANCE/IGNORE)'
+          : 'Сопровождение: периодический режим'),
+        'success',
+      );
+      if (latestStatus) latestStatus.narrator_attention_gate_enabled = attention;
+    } catch (error) {
+      setFlash(`Не удалось переключить алгоритм: ${error instanceof Error ? error.message : String(error)}`, 'error');
+    } finally {
+      mCompanionAlgSwitch.querySelectorAll('.m-seg-btn').forEach((el) => { el.disabled = false; });
+    }
+  });
 });
 
 // Пульт 70/30: бенчмарк OCR-движков (ТЗ R1, новый entry).

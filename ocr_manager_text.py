@@ -44,6 +44,12 @@ from .screen_classifier import (
 )
 from ._stage_keywords import _SAVE_LOAD_KEYWORDS as _SAVE_LOAD_KEYWORDS
 
+# ТЗ 28.11 (изоляция save_load): слоты сохранения почти всегда содержат
+# таймстемпы («2026-11-27», «27.11.2026 14:03»). Дата/время в тексте
+# системного меню — самостоятельный маркер save/load, снижающий порог
+# срабатывания (даты технических меню не должны идти в очередь диалога).
+_SAVE_LOAD_DATETIME_RE = None
+
 
 def _menu_has_save_load_markers(raw_text: str) -> bool:
     """ТЗ 4.1: menu-экран, содержащий маркеры сохранения/загрузки (слоты,
@@ -58,6 +64,20 @@ def _menu_has_save_load_markers(raw_text: str) -> bool:
     # >= 2 разных маркера из стоп-списка = явное меню сохранения/загрузки.
     # Меньше — держим как menu (возможны choice-реплики с инглиш-токенами).
     hits = sum(1 for keyword in _SAVE_LOAD_KEYWORDS if keyword in normalized)
+    # ТЗ 28.11: таймстемп слота — полноценный маркер. Дата/время + 1
+    # ключевое слово (например «Загрузить» без второго слова) отсекаются.
+    global _SAVE_LOAD_DATETIME_RE
+    if _SAVE_LOAD_DATETIME_RE is None:
+        import re as _re
+
+        _SAVE_LOAD_DATETIME_RE = _re.compile(
+            r"(?:\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b)"
+            r"|(?:\b\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}\b)"
+            r"|(?:\b\d{1,2}:\d{2}(?::\d{2})?\b)",
+        )
+    has_datetime = bool(_SAVE_LOAD_DATETIME_RE.search(normalized))
+    if has_datetime and hits >= 1:
+        return True
     return hits >= 2
 
 try:
@@ -1379,40 +1399,50 @@ class TextMixin:
         warnings: list[str] = []
         backend_errors: list[str] = []
         last_error: Exception | None = None
+
+        def _try_extract(backend: Any) -> tuple[str, list[OcrTextBox]]:
+            extract_with_boxes = getattr(backend, "extract_text_with_boxes", None)
+            if callable(extract_with_boxes):
+                try:
+                    text, boxes = extract_with_boxes(image)
+                    if not str(text or "").strip() and not isinstance(backend, RapidOcrBackend):
+                        extract_text = getattr(backend, "extract_text", None)
+                        if callable(extract_text):
+                            fallback_text = extract_text(image)
+                            if str(fallback_text or "").strip():
+                                text = fallback_text
+                                boxes = []
+                    return text, boxes
+                except Exception:
+                    extract_text = getattr(backend, "extract_text", None)
+                    if not callable(extract_text):
+                        raise
+                    text = extract_text(image)
+                    return text, []
+            return backend.extract_text(image), []
+
+        def _revive_closed_backend(kind: str) -> Any | None:
+            """Гонка «backend is closed» (ТЗ 28.11): update_config освободил
+            кэш бэкенда, пока in-flight capture-worker держал ссылку на
+            descriptor. Сбрасываем кэш и берём свежий инстанс — вместо падения
+            всего тика OCR.
+            """
+            try:
+                if kind == "winocr":
+                    self._release_winocr_backend()
+                    return self._winocr_backend_for_config()
+                if kind == "rapidocr":
+                    self._release_rapidocr_backend()
+                    return self._rapidocr_backend_for_config()
+            except Exception:
+                return None
+            return None
+
         for index, descriptor in enumerate(descriptors):
             if descriptor.backend is None:
                 continue
             try:
-                extract_with_boxes = getattr(descriptor.backend, "extract_text_with_boxes", None)
-                if callable(extract_with_boxes):
-                    try:
-                        text, boxes = extract_with_boxes(image)
-                        if not str(text or "").strip():
-                            if not isinstance(descriptor.backend, RapidOcrBackend):
-                                extract_text = getattr(descriptor.backend, "extract_text", None)
-                                if callable(extract_text):
-                                    fallback_text = extract_text(image)
-                                    if str(fallback_text or "").strip():
-                                        text = fallback_text
-                                        boxes = []
-                            elif index == 0:
-                                warnings.append(
-                                    f"ocr_reader {descriptor.kind} returned empty text "
-                                    "(confidence filtering may have discarded all tokens)"
-                                )
-                                continue
-                    except Exception as boxes_exc:
-                        extract_text = getattr(descriptor.backend, "extract_text", None)
-                        if not callable(extract_text):
-                            raise
-                        warnings.append(
-                            f"ocr_reader {descriptor.kind} boxes unavailable: {boxes_exc}"
-                        )
-                        text = extract_text(image)
-                        boxes = []
-                else:
-                    text = descriptor.backend.extract_text(image)
-                    boxes = []
+                text, boxes = _try_extract(descriptor.backend)
                 return OcrExtractionResult(
                     text=text,
                     backend=descriptor,
@@ -1433,6 +1463,33 @@ class TextMixin:
                 warnings.append(warning)
                 backend_errors.append(warning)
                 self._log_warning("ocr_reader backend {} failed: {}", descriptor.kind, exc)
+                # Ретрай только для гонки закрытия: «backend is closed»
+                # лечится пересозданием, прочие ошибки — штатный фолбэк.
+                if "backend is closed" not in str(exc):
+                    continue
+                revived = _revive_closed_backend(str(descriptor.kind or ""))
+                if revived is None:
+                    continue
+                try:
+                    text, boxes = _try_extract(revived)
+                    descriptor.backend = revived
+                    return OcrExtractionResult(
+                        text=text,
+                        backend=descriptor,
+                        backend_detail="revived_after_closed_backend",
+                        warnings=warnings,
+                        backend_errors=backend_errors,
+                        boxes=list(boxes),
+                        ocr_confidence=_average_ocr_box_confidence(boxes),
+                        text_source="bottom_region",
+                    )
+                except Exception as retry_exc:
+                    warning = (
+                        f"ocr_reader {descriptor.kind} retry after revive failed: "
+                        f"{type(retry_exc).__name__}: {retry_exc}"
+                    )
+                    warnings.append(warning)
+                    backend_errors.append(warning)
         if last_error is not None:
             detail = "; ".join(backend_errors) if backend_errors else str(last_error)
             raise RuntimeError(f"ocr_reader all configured backends failed: {detail}") from last_error

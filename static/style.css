@@ -325,6 +325,10 @@ h1 {
   display: flex;
   align-items: center;
   gap: 8px;
+  /* ТЗ 28.11 (корзина в едином верхнем ряду): перенос строк ломал макет —
+     иконка очистки съезжала под селектор пресетов. Запрещаем перенос и
+     фиксируем ширину кнопок. */
+  flex-wrap: nowrap;
   padding: 6px 10px;
   border-radius: 10px;
   background: rgba(40, 43, 55, 0.6);
@@ -351,6 +355,7 @@ h1 {
 
 .trace-toggle-label {
   color: inherit;
+  white-space: nowrap;
 }
 
 .trace-toggle input[type="checkbox"] {
@@ -421,6 +426,9 @@ h1 {
   /* var(--text) не определён в :root — тёмный контрастный по умолчанию. */
   color: var(--muted, var(--ink, #e2e8f0));
   cursor: pointer;
+  /* ТЗ 28.11: корзина остаётся в верхнем ряду рядом с 📂. */
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 #traceClearBtn:hover {

@@ -257,7 +257,11 @@ async def test_llm_gateway_provider_rejection_uses_local_summary_fallback() -> N
         await gateway.shutdown()
 
     assert result["degraded"] is True
-    assert result["diagnostic"] == "gateway_unavailable: provider rejected request"
+    # ТЗ 28.11.2026: Lanlan-ошибка распознаётся как модерация/цензура шлюза
+    # -> чистая русская диагностика вместо «gateway_unavailable: ...».
+    # Сырой текст шлюза (и имя Lanlan) в diagnostic/summary не попадает.
+    assert result["diagnostic"].startswith("moderation_blocked")
+    assert "gateway_unavailable" not in result["diagnostic"]
     assert "Lanlan" not in result["diagnostic"]
     assert "Lanlan" not in result["summary"]
 

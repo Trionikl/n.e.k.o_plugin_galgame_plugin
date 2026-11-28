@@ -106,6 +106,11 @@ class GalgameLLMConfig:
     context_persist_require_game_id: bool = True
     llm_repeat_detection_enabled: bool = False
     llm_repeat_similarity_threshold: float = 0.85
+    # ТЗ 28.11.2026: эвфемизация эротического текста перед сторонними
+    # LLM-шлюзами (lanlan.tech и др.), отсекающими NSFW HTTP 400/403.
+    # True по умолчанию: санитайзер дешёвый (один lowercase-скан) и не
+    # меняет сюжетный контент, только формулировки.
+    llm_sanitize_nsfw_enabled: bool = True
 
 
 @dataclass(slots=True)

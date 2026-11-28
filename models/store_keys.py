@@ -63,6 +63,9 @@ STORE_PURE_MENU_GATE_MIN_MATCH_RATIO = "pure_menu_gate_min_match_ratio"
 STORE_OCR_FULL_FRAME_ENABLED = "ocr_reader_full_frame_enabled"
 # R7 (ТЗ 27.11.2026): «Озвучивать после N секунд стабильного текста».
 STORE_NARRATOR_DWELL_MIN_SECONDS = "narrator_dwell_min_seconds"
+# ТЗ 28.11.2026: переключатель алгоритма сопровождения — трёхслойное
+# вероятностное внимание (DEEP/GLANCE/IGNORE) вместо периодического интервала.
+STORE_NARRATOR_ATTENTION_GATE_ENABLED = "narrator_attention_gate_enabled"
 STORE_KEYS = (
     STORE_BOUND_GAME_ID,
     STORE_MODE,
@@ -121,4 +124,5 @@ STORE_KEYS = (
     STORE_PURE_MENU_GATE_MIN_MATCH_RATIO,
     STORE_OCR_FULL_FRAME_ENABLED,
     STORE_NARRATOR_DWELL_MIN_SECONDS,
+    STORE_NARRATOR_ATTENTION_GATE_ENABLED,
 )

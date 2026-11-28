@@ -52,6 +52,7 @@ __all__ = [
     "_target_work_area_capture_rect",
     "_valid_screen_rect",
     "_clamp_region_to_virtual_screen",
+    "_monitor_rect_for_window_win32",
 ]
 def _target_window_rect(target: DetectedGameWindow) -> tuple[int, int, int, int]:
     from ..capture_platform import is_linux, is_macos, is_windows  # noqa: PLC0415
@@ -703,6 +704,85 @@ class _VirtualScreenBounds:
 
 
 _VIRTUAL_SCREEN_BOUNDS = _VirtualScreenBounds()
+
+
+def _monitor_rect_for_window_win32(
+    hwnd: int,
+) -> tuple[tuple[int, int, int, int] | None, int]:
+    """RECT монитора, на котором фактически расположено окно, и его индекс.
+
+    Возвращает (rc_monitor, output_idx), где rc_monitor — абсолютные
+    экранные координаты монитора (GetMonitorInfoW.rcMonitor), а output_idx —
+    позиция этого монитора в EnumDisplayMonitors-порядке (dxcam.create()
+    следует именно этому порядку через output_idx). Окно на стыке двух
+    экранов относится к монитору с наибольшим пересечением
+    (MONITOR_DEFAULTTONEAREST). Любой сбой -> (None, 0): вызывающий код
+    сохраняет прежнее поведение (основной монитор / виртуальный экран).
+    """
+    try:
+        hwnd_int = int(hwnd or 0)
+        if not hwnd_int:
+            return None, 0
+        user32 = ctypes.windll.user32
+        monitor = user32.MonitorFromWindow(hwnd_int, 2)  # MONITOR_DEFAULTTONEAREST
+        if not monitor:
+            return None, 0
+
+        def _monitor_rect(handle: int) -> tuple[int, int, int, int] | None:
+            try:
+                import win32api  # noqa: PLC0415
+
+                info = win32api.GetMonitorInfo(handle)
+                monitor_rect = info.get("Monitor") if isinstance(info, dict) else None
+                if isinstance(monitor_rect, tuple) and len(monitor_rect) == 4:
+                    return tuple(int(v) for v in monitor_rect)
+            except Exception:
+                pass
+            # ctypes-фолбэк: MONITORINFO {cbSize, rcMonitor(4), rcWork(4), dwFlags}
+            try:
+                class _MONITORINFO(ctypes.Structure):
+                    _fields_ = [
+                        ("cbSize", ctypes.c_ulong),
+                        ("rcMonitor", ctypes.c_long * 4),
+                        ("rcWork", ctypes.c_long * 4),
+                        ("dwFlags", ctypes.c_ulong),
+                    ]
+
+                mi = _MONITORINFO()
+                mi.cbSize = ctypes.sizeof(_MONITORINFO)
+                if user32.GetMonitorInfoW(handle, ctypes.byref(mi)):
+                    return (
+                        int(mi.rcMonitor[0]),
+                        int(mi.rcMonitor[1]),
+                        int(mi.rcMonitor[2]),
+                        int(mi.rcMonitor[3]),
+                    )
+            except Exception:
+                pass
+            return None
+
+        target_rect = _monitor_rect(monitor)
+        if target_rect is None or not _valid_screen_rect(target_rect):
+            return None, 0
+        # Индекс текущего монитора в EnumDisplayMonitors-порядке (dxcam
+        # нумерует output'ы так же: 0 = основной, далее по порядку перечисления).
+        try:
+            import win32api  # noqa: PLC0415
+
+            monitors = win32api.EnumDisplayMonitors(None, None)
+        except Exception:
+            monitors = []
+
+        def _enum_index() -> int:
+            for index, entry in enumerate(monitors):
+                handle = entry[0] if isinstance(entry, (tuple, list)) else entry
+                if int(handle or 0) == int(monitor):
+                    return index
+            return 0
+
+        return target_rect, _enum_index()
+    except Exception:
+        return None, 0
 
 
 def _clamp_region_to_virtual_screen(

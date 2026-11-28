@@ -234,6 +234,17 @@ class GalgamePluginConfigService:
             min(120.0, max(1.0, float(dwell_min_seconds))),
         )
 
+    def persist_narrator_attention_gate(self, *, enabled: bool) -> None:
+        """ТЗ 28.11.2026: переключатель алгоритма сопровождения.
+
+        True — трёхслойное вероятностное внимание (DEEP/GLANCE/IGNORE с
+        усталостью), False — периодический режим (ответ раз в N секунд).
+        """
+        self._plugin._persist.persist_config_override(
+            STORE_NARRATOR_ATTENTION_GATE_ENABLED,
+            bool(enabled),
+        )
+
     def persist_llm_routing(
         self,
         *,

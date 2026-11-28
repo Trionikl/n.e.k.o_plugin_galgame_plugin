@@ -331,6 +331,15 @@ class GalgameLLMBackend:
         operation: str,
         context: dict[str, Any],
     ) -> dict[str, Any]:
+        # ТЗ 28.11.2026: эвфемизация NSFW-текста перед сторонним шлюзом.
+        # Санитайзер возвращает копию, исходный контекст не мутируется.
+        if bool(getattr(self._config, "llm_sanitize_nsfw_enabled", True)):
+            try:
+                from .llm_text_sanitizer import sanitize_llm_context
+
+                context = sanitize_llm_context(context)
+            except Exception:
+                pass
         messages = _attach_vision_image_if_requested(
             self._build_messages(operation, context),
             context,

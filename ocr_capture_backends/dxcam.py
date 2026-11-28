@@ -14,8 +14,8 @@ from ..ocr_runtime_types import (
     OcrCaptureProfile,
 )
 from ._helpers import (
-    _clamp_region_to_virtual_screen,
-    _crop_window_image,
+    _intersect_screen_rect,
+    _monitor_rect_for_window_win32,
     _require_foreground_screen_capture_target,
     _require_visible_capture_target,
     _target_screen_capture_rect,
@@ -29,9 +29,15 @@ def _create_dxcam_camera_with_timeout(
     *,
     timeout_seconds: float,
     processor_backend: str | None = None,
+    output_idx: int = 0,
 ):
     result_queue: queue.Queue[tuple[str, Any]] = queue.Queue(maxsize=1)
-    create_kwargs: dict[str, Any] = {"output_color": "RGB"}
+    create_kwargs: dict[str, Any] = {
+        "output_color": "RGB",
+        # Мульти-монитор (ТЗ): окно игры может стоять на любом экране.
+        # output_idx следует EnumDisplayMonitors-порядку (0 = основной).
+        "output_idx": max(0, int(output_idx or 0)),
+    }
     if processor_backend:
         create_kwargs["processor_backend"] = processor_backend
 
@@ -89,6 +95,9 @@ class DxcamCaptureBackend:
         # DirectX-сцена часто возвращает устаревшие/чёрные кадры без
         # переинициализации.
         self._was_minimized = False
+        # Мульти-монитор (ТЗ): output_idx монитора, к которому привязан
+        # текущий инстанс камеры. None — камера ещё не создавалась.
+        self._camera_output_idx: int | None = None
 
     def is_available(self) -> bool:
         try:
@@ -100,7 +109,7 @@ class DxcamCaptureBackend:
     def describe_target(self, target: DetectedGameWindow) -> str:
         return f"{target.process_name}({target.pid}) {target.title}"
 
-    def _camera_instance(self):
+    def _camera_instance(self, *, output_idx: int = 0):
         with self._camera_lock:
             if self._camera is not None:
                 # Инстанс мог быть released-нут (reset после минимизации,
@@ -109,8 +118,13 @@ class DxcamCaptureBackend:
                 # детектим состояние здесь и делаем чистый create().
                 is_released = getattr(self._camera, "is_released", None)
                 if is_released is None or not bool(is_released):
-                    return self._camera
-                self._camera = None
+                    # Мульти-монитор: инстанс жив, но привязан к другому output.
+                    if self._camera_output_idx == int(output_idx):
+                        return self._camera
+                    self._reset_camera()
+                    self._camera = None
+                else:
+                    self._camera = None
             import dxcam
 
             last_exc = None
@@ -120,6 +134,7 @@ class DxcamCaptureBackend:
                         dxcam,
                         timeout_seconds=_DXCAM_CREATE_TIMEOUT_SECONDS,
                         processor_backend=self._processor_backend,
+                        output_idx=output_idx,
                     )
                 except TimeoutError as exc:
                     self._record_create_failure(exc)
@@ -130,6 +145,7 @@ class DxcamCaptureBackend:
                     time.sleep(0.5)
                     continue
                 if self._camera is not None:
+                    self._camera_output_idx = int(output_idx)
                     return self._camera
                 time.sleep(0.5)
             if last_exc is not None:
@@ -226,23 +242,58 @@ class DxcamCaptureBackend:
                 self._last_failure_time = 0.0
         _require_visible_capture_target(target, backend_kind=self.kind)
         rect = _target_screen_capture_rect(target)
-        # DXcam валидирует region по границам рабочего стола: свёрнутое
-        # окно (GetWindowRect → -32000) или окно за пределами монитора
-        # дают "Invalid Region: Region should be in <W>x<H>". Обрезаем
-        # регион до пересечения с виртуальным экраном; пустое
-        # пересечение = штатная ошибка паузы (не падение DXGI).
-        clamped = _clamp_region_to_virtual_screen(rect)
-        if clamped is None or clamped != rect:
-            _LOGGER.debug(
-                "dxcam capture region clamped to virtual screen: %s -> %s",
-                rect,
-                clamped,
+        # ─── Мульти-монитор (ТЗ): окно может стоять на любом экране ────────
+        # Определяем фактический монитор через MonitorFromWindow и переводим
+        # регион захвата в локальные координаты этого монитора: DXcam grab
+        # работает в системе координат выбранного output, а не виртуального
+        # экрана. Смена монитора => чистый пересоздание камеры на новом
+        # output_idx (см. _camera_instance).
+        monitor_rect, output_idx = _monitor_rect_for_window_win32(
+            int(getattr(target, "hwnd", 0) or 0)
+        )
+        if monitor_rect is None:
+            # Фолбэк: прежнее поведение (виртуальный экран, основной output).
+            clamped = _clamp_region_to_virtual_screen(rect)
+            if clamped is None:
+                raise RuntimeError(
+                    f"{self.kind}: target_window_offscreen_for_capture"
+                )
+            rect = clamped
+        else:
+            if (
+                self._camera_output_idx is not None
+                and int(output_idx) != self._camera_output_idx
+            ):
+                with self._camera_lock:
+                    self._reset_camera()
+                self._trace_dxcam_failure(
+                    "dxcam_monitor_switch",
+                    extra={
+                        "old_output": self._camera_output_idx,
+                        "new_output": int(output_idx),
+                        "monitor_rect": list(monitor_rect),
+                    },
+                )
+                self._camera_output_idx = int(output_idx)
+            monitor_width = int(monitor_rect[2] - monitor_rect[0])
+            monitor_height = int(monitor_rect[3] - monitor_rect[1])
+            rect_local = (
+                int(rect[0]) - int(monitor_rect[0]),
+                int(rect[1]) - int(monitor_rect[1]),
+                int(rect[2]) - int(monitor_rect[0]),
+                int(rect[3]) - int(monitor_rect[1]),
             )
-        if clamped is None:
-            raise RuntimeError(
-                f"{self.kind}: target_window_offscreen_for_capture"
+            # DXcam валидирует region по границам выбранного монитора:
+            # окно за пределами экрана (GetWindowRect → -32000) даёт
+            # "Invalid Region". Пустое пересечение = штатная ошибка паузы.
+            clamped = _intersect_screen_rect(
+                rect_local, (0, 0, monitor_width, monitor_height)
             )
-        rect = clamped
+            if clamped is None:
+                raise RuntimeError(
+                    f"{self.kind}: target_window_offscreen_for_capture"
+                )
+            rect = clamped
         frame = None
         with self._camera_lock:
             now = time.monotonic()
@@ -254,7 +305,7 @@ class DxcamCaptureBackend:
                     f"dxcam rate limited after {self._consecutive_failures} consecutive failures"
                 )
             for attempt in range(_DXCAM_GRAB_RETRY_ATTEMPTS + 1):
-                camera = self._camera_instance()
+                camera = self._camera_instance(output_idx=output_idx)
                 _require_foreground_screen_capture_target(
                     target,
                     backend_kind=self.kind,
