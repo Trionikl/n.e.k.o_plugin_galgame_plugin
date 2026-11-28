@@ -4413,7 +4413,7 @@ const INSPECTOR_DATA = [
   { selector: '#pipelineLatencyChip, #latencyOcr, #latencyLlm, #latencyTts, #mLatencyOcr, #mLatencyLlm, #mLatencyTts, .m-latency', title: 'Латенси конвейера', desc: 'Задержка каждого этапа в миллисекундах (OCR / LLM / TTS) за последний проход.', on: 'Обновляется после каждого прохода реплики.', off: 'Покажет «—», пока нет данных.' },
   { selector: '#themeSelect, #mThemeSelect', title: 'Тема оформления', desc: 'Выбор вида интерфейса: классический или компактный «Пульт 70/30».', on: 'Переключает макет и стили без перезапуска плагина.', off: 'Настройки сохраняются; переключение обратимо.' },
   { selector: '#viewModeSelect', title: 'Вид интерфейса', desc: 'Альтернативный селектор вида (классический / пульт 70/30) в классической шапке.', on: 'Меняет активный макет.', off: 'Меняется обратно.' },
-  { selector: '#traceLedGroup, #traceLed, #traceLedText, #mTraceBadge, #mTraceLed, #mTraceLedText', title: 'Индикатор trace-лога', desc: 'Светодиод состояния записи: зелёный — пишется, жёлтый — застой/старые события, красный — выключен или ошибка, серый — статус неизвестен. «Логи: Простой» = нет свежих событий (старше 10 с).', on: 'Следит за свежестью последних записей (опрос каждые несколько секунд).', off: 'Статус остаётся, запись определяется тумблером «Трассировка».' },
+  { selector: '#traceLedGroup, #traceLed, #traceLedText, #mTraceBadge, #mTraceLed, #mTraceLedText', title: 'Индикатор trace-лога', desc: 'Светодиод состояния записи: зелёный — запись включена и логгер здоров (события пишутся или ждут реплик игры), красный — выключен или ошибка записи, серый — статус неизвестен. «Логи: ждут событий» = запись включена, свежих событий пока нет.', on: 'Следит за состоянием логгера (опрос каждые несколько секунд, проба записи при простое).', off: 'Статус остаётся, запись определяется тумблером «Трассировка».' },
   { selector: '#traceToggle, .trace-toggle, #mTraceToggle, .m-trace-toggle', title: 'Тумблер «Трассировка»', desc: 'Сквозной trace-лог: события OCR, захвата, UI, латенси и нарратора пишутся в galgame_trace.log. Выключение требует подтверждения.', on: 'События пишутся в лог (файл можно открыть кнопкой 📂).', off: 'Запись останавливается; лог остаётся на диске, очистить можно кнопкой 🗑.', onLabel: 'Если включено:', offLabel: 'Если выключено:' },
   { selector: '#traceOpenLogBtn, #mTraceOpenBtn', title: 'Открыть trace-лог', desc: 'Открывает galgame_trace.log в системном редакторе.', on: 'Запускает редактор с файлом лога.', off: 'Файл не меняется.' },
   { selector: '#traceClearBtn, #mTraceClearBtn', title: 'Очистить trace-лог', desc: 'Обнуляет текущий файл galgame_trace.log (запись продолжается, если включена).', on: 'Файл очищается, счётчики логов сбрасываются.', off: 'Лог сохранится как есть.' },
@@ -9470,10 +9470,10 @@ function renderTraceHealth({ state, text, meta, lines }) {
   const led = document.getElementById('traceLed');
   const ledText = document.getElementById('traceLedText');
   const ledStateText = state === 'writing'
-    ? uiT('ui.trace.led_active', 'Логи: Активны')
+    ? uiT('ui.trace.led_active', 'Логи: Пишутся')
     : state === 'disabled'
       ? uiT('ui.trace.led_off', 'Логи: Отключены')
-      : uiT('ui.trace.led_idle', 'Логи: Простой');
+      : uiT('ui.trace.led_idle', 'Логи: ждут событий');
   if (led) {
     led.dataset.state = state;
   }
@@ -9575,7 +9575,12 @@ async function refreshTraceHealth({ probe = false } = {}) {
       });
       return;
     }
-    const writing = info.enabled && !info.writeError && !info.isStale;
+    // ТЗ 28.11 (UI2): «зелёный = запись включена и логгер здоров», а не
+    // «прямо сейчас что-то пишется». Между репликами игры лог честно
+    // молчит — это не поломка. Красный stalled только когда запись
+    // включена, а свежих записей нет И проба не прошла.
+    const writing = info.enabled && !info.writeError
+      && (recentWrite || grewRecently || info.probeOk);
     if (writing) {
       renderTraceHealth({
         state: 'writing',
@@ -9587,7 +9592,7 @@ async function refreshTraceHealth({ probe = false } = {}) {
     }
     renderTraceHealth({
       state: 'stalled',
-      text: 'Логи не ведутся',
+      text: 'Логи: ждут событий',
       meta: info.payloadAge !== null ? `Простой ${Math.round(info.payloadAge)} с · нет событий захвата` : 'Ожидание событий',
       lines: info.lines,
     });
@@ -9907,7 +9912,12 @@ document.querySelectorAll('#mPlaybackSwitch .m-seg-btn').forEach((btn) => {
       return;
     }
     const wrap = document.getElementById('mPlaybackSwitch');
-    const prevPlayback = wrap ? String(wrap.dataset.active || '') : '';
+    // ТЗ 28.11 (UI2): prevPlayback мог быть пустой строкой (свежая страница,
+    // dataset.active ещё не выставлен) — откат при ошибке гасил ВСЕ кнопки.
+    // Фолбэк: последнее известное состояние из статуса, затем 'companion'.
+    const prevPlayback = (wrap && String(wrap.dataset.active || ''))
+      || derivePlaybackFromStatus(latestStatus || {})
+      || 'companion';
     const prevReady = wrap ? wrap.dataset.ready !== 'false' : true;
     updatePlaybackSwitchControl(playback, { ready: true });
     btn.classList.add('is-loading');
@@ -9922,7 +9932,10 @@ document.querySelectorAll('#mPlaybackSwitch .m-seg-btn').forEach((btn) => {
       updatePlaybackSwitchControl(prevPlayback, { ready: prevReady });
     } finally {
       btn.classList.remove('is-loading');
-      await refreshAll({ preserveFlash: true, forceInsights: true });
+      // ТЗ 28.11 (UI2): подтверждение состояния — в фоне. await держал
+      // кнопку в is-loading ещё 1–3 с (3 RPC), из-за чего повторные клики
+      // проглатывались (pointer-events:none).
+      void refreshAll({ preserveFlash: true }).catch(() => {});
     }
   });
 });
@@ -9973,7 +9986,8 @@ document.querySelectorAll('#mOcrEngineSwitch .m-seg-btn').forEach((btn) => {
       }
     } finally {
       btn.classList.remove('is-loading');
-      await refreshAll({ preserveFlash: true });
+      // ТЗ 28.11 (UI2): фоновое подтверждение — не блокируем кнопку на 1–3 с.
+      void refreshAll({ preserveFlash: true }).catch(() => {});
     }
   });
 });
