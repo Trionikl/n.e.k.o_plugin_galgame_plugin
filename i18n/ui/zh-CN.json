@@ -1374,7 +1374,6 @@
   "ui.flash.ocr_engine_set": "OCR 引擎：{engine}",
   "ui.flash.full_frame_set": "全屏捕获：{state}",
   "ui.playback.off": "关闭",
-  "ui.playback.off": "关闭",
   "ui.tooltip.mode.silent": "安静模式：OCR 继续运行，但伴侣不回复也不配音。",
   "ui.tooltip.mode.companion": "陪伴模式：伴侣自行决定何时回复。长篇叙述保持无声。",
   "ui.tooltip.mode.narrator": "旁白模式：每条稳定台词在停顿后配音（延迟可在高级设置中调整）。",
@@ -1421,5 +1420,8 @@
   "ui.pipeline.status.speak": "正在配音……",
   "ui.pipeline.status.speak_failed": "配音失败 ⚠️",
   "ui.pipeline.status.delivered": "台词已送达 ✓",
-  "ui.pipeline.status.working": "处理中……"
+  "ui.pipeline.status.working": "处理中……",
+  "ui.flash.dwell_saved": "停留时间已保存：{n} 秒",
+  "ui.flash.dwell_invalid": "停留时间必须是 1 到 120 秒之间的数字",
+  "ui.flash.sound_check_queued": "测试短语已加入 TTS 队列"
 }

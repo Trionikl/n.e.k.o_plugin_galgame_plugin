@@ -1374,7 +1374,6 @@
   "ui.flash.ocr_engine_set": "OCR 엔진: {engine}",
   "ui.flash.full_frame_set": "전체 화면 캡처: {state}",
   "ui.playback.off": "끄기",
-  "ui.playback.off": "끄기",
   "ui.tooltip.mode.silent": "무음 모드: OCR는 계속 실행되지만 컴패니언은 응답하거나 말하지 않습니다.",
   "ui.tooltip.mode.companion": "동행 모드: 컴패니언이 응답할 시점을 스스로 결정합니다. 긴 내레이션은 음성 없이 유지됩니다.",
   "ui.tooltip.mode.narrator": "내레이터 모드: 안정된 대사마다 일시정지 후 음성으로 읽습니다(지연 시간은 고급 설정에서 조정 가능).",
@@ -1421,5 +1420,8 @@
   "ui.pipeline.status.speak": "읽는 중……",
   "ui.pipeline.status.speak_failed": "음성 실패 ⚠️",
   "ui.pipeline.status.delivered": "대사 전달 완료 ✓",
-  "ui.pipeline.status.working": "처리 중……"
+  "ui.pipeline.status.working": "처리 중……",
+  "ui.flash.dwell_saved": "대기 시간 저장됨: {n}초",
+  "ui.flash.dwell_invalid": "대기 시간은 1~120초 사이의 숫자여야 합니다",
+  "ui.flash.sound_check_queued": "테스트 문구가 TTS 대기열에 추가되었습니다"
 }

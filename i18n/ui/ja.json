@@ -1374,7 +1374,6 @@
   "ui.flash.ocr_engine_set": "OCR エンジン: {engine}",
   "ui.flash.full_frame_set": "全画面キャプチャ: {state}",
   "ui.playback.off": "オフ",
-  "ui.playback.off": "オフ",
   "ui.tooltip.mode.silent": "サイレントモード：OCRは動作し続けますが、コンパニオンは返信も発話もしません。",
   "ui.tooltip.mode.companion": "コンパニオンモード：コンパニオンが返信するタイミングを判断します。長いナレーションは音声なしのままです。",
   "ui.tooltip.mode.narrator": "ナレーターモード：安定したセリフごとに、一時停止の後に音声が読み上げられます（遅延は詳細設定で変更可能）。",
@@ -1421,5 +1420,8 @@
   "ui.pipeline.status.speak": "読み上げ中……",
   "ui.pipeline.status.speak_failed": "音声失敗 ⚠️",
   "ui.pipeline.status.delivered": "セリフを配信しました ✓",
-  "ui.pipeline.status.working": "処理中……"
+  "ui.pipeline.status.working": "処理中……",
+  "ui.flash.dwell_saved": "待機時間を保存しました：{n}秒",
+  "ui.flash.dwell_invalid": "待機時間は1〜120秒の数値で入力してください",
+  "ui.flash.sound_check_queued": "テストフレーズをTTSキューに追加しました"
 }
