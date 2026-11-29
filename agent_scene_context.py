@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import hashlib
+
 from .agent_shared import (
     Any,
     asyncio,
     build_summarize_context,
+    json,
     json_copy,
     time,
 )
@@ -65,7 +68,119 @@ class AgentSceneContextMixin:
         )
         return summary, context, meta
 
+    def _scene_summary_inflight_store(self) -> dict[str, asyncio.Task[tuple[str, dict[str, Any]]]]:
+        store = getattr(self, "_scene_summary_inflight", None)
+        if not isinstance(store, dict):
+            store = {}
+            self._scene_summary_inflight = store
+        return store
+
+    def _scene_summary_inflight_key(
+        self,
+        context: dict[str, Any],
+        *,
+        scene_id: str,
+        route_id: str,
+    ) -> str:
+        # Stable semantic fingerprint that coalesces equivalent summarize_scene
+        # calls.  Volatile scheduling metadata is deliberately excluded so two
+        # tasks that summarize the same dialogue produce one LLM inference.
+        stable_lines = [
+            {
+                "line_id": str(line.get("line_id") or ""),
+                "speaker": str(line.get("speaker") or ""),
+                "text": str(line.get("text") or ""),
+            }
+            for line in list(context.get("stable_lines") or [])
+            if isinstance(line, dict)
+        ]
+        new_stable_lines = [
+            {
+                "line_id": str(line.get("line_id") or ""),
+                "speaker": str(line.get("speaker") or ""),
+                "text": str(line.get("text") or ""),
+            }
+            for line in list(context.get("new_stable_lines") or [])
+            if isinstance(line, dict)
+        ]
+        new_choices = [
+            {
+                "choice_id": str(choice.get("choice_id") or ""),
+                "option_id": str(choice.get("option_id") or ""),
+                "text": str(choice.get("text") or choice.get("label") or ""),
+                "state": self._normalized_choice_state(choice),
+            }
+            for choice in list(context.get("new_choices") or [])
+            if isinstance(choice, dict)
+        ]
+        reviewed_snapshot = context.get("current_snapshot")
+        if isinstance(reviewed_snapshot, dict):
+            current_snapshot = {
+                "speaker": str(reviewed_snapshot.get("speaker") or ""),
+                "text": str(reviewed_snapshot.get("text") or ""),
+            }
+        else:
+            current_snapshot = {}
+        payload = {
+            "scene_id": str(scene_id or ""),
+            "route_id": str(route_id or ""),
+            "stable_lines": stable_lines,
+            "new_stable_lines": new_stable_lines,
+            "new_choices": new_choices,
+            "current_snapshot": current_snapshot,
+            "previous_scene_summary": str(
+                context.get("previous_scene_summary") or ""
+            ).strip(),
+        }
+        raw = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+
     async def _summarize_scene_context_for_cat(
+        self,
+        context: dict[str, Any],
+        *,
+        scene_id: str,
+        route_id: str,
+        snapshot: dict[str, Any],
+    ) -> tuple[str, dict[str, Any]]:
+        # Single-flight coalescing: a second call that summarizes the same
+        # dialogue awaits the in-flight task instead of starting a parallel
+        # LLM inference (acceptance: no duplicate summarize_scene calls).
+        store = self._scene_summary_inflight_store()
+        key = self._scene_summary_inflight_key(
+            context, scene_id=scene_id, route_id=route_id
+        )
+        in_flight = store.get(key)
+        if in_flight is not None and not in_flight.done():
+            return await asyncio.shield(in_flight)
+        if len(store) >= 8:
+            stale_keys = [
+                existing_key
+                for existing_key, existing_task in store.items()
+                if existing_key != key and existing_task.done()
+            ]
+            for stale_key in stale_keys:
+                store.pop(stale_key, None)
+            if len(store) >= 8:
+                oldest_key = next(iter(store))
+                if oldest_key != key:
+                    store.pop(oldest_key, None)
+        task = asyncio.create_task(
+            self._summarize_scene_context_for_cat_impl(
+                context,
+                scene_id=scene_id,
+                route_id=route_id,
+                snapshot=snapshot,
+            )
+        )
+        store[key] = task
+        try:
+            return await asyncio.shield(task)
+        finally:
+            if store.get(key) is task:
+                store.pop(key, None)
+
+    async def _summarize_scene_context_for_cat_impl(
         self,
         context: dict[str, Any],
         *,

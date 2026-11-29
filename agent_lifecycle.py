@@ -606,6 +606,12 @@ class AgentLifecycleMixin:
         self._planning_started_at = 0.0
         self._starting_actuation = False
         self._dialogue_buffer_drop_all(reason="loop_bound_state_clear")
+        summary_inflight = getattr(self, "_scene_summary_inflight", None)
+        if isinstance(summary_inflight, dict):
+            for inflight_task in list(summary_inflight.values()):
+                if isinstance(inflight_task, asyncio.Task) and not inflight_task.done():
+                    self._cancel_foreign_task(inflight_task)
+            summary_inflight.clear()
         self._start_generation += 1
 
     @staticmethod

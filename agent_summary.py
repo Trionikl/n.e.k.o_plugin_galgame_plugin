@@ -3436,6 +3436,21 @@ class AgentSummaryMixin:
                 **context,
                 "previous_scene_summary": previous_scene_summary,
             }
+        # Early dedupe: if this exact delivery key was already archived, skip
+        # the LLM inference entirely.  The authoritative dedupe inside the
+        # summary lock remains; this only prevents a wasted parallel call.
+        if delivery_key and delivery_key == self._last_delivered_summary_key:
+            self._record_summary_task_event(
+                "memory_skipped_early",
+                {
+                    "scene_id": scene_id,
+                    "trigger": trigger,
+                    "scheduled_seq": scheduled_seq,
+                    "summary_delivery_key": delivery_key,
+                    "reason": "already_delivered_summary_key",
+                },
+            )
+            return True
         _formatted_summary, summary_meta = await self._summarize_scene_context_for_cat(
             context,
             scene_id=scene_id,
@@ -4186,6 +4201,17 @@ class AgentSummaryMixin:
                 for occurrence in scheduled_choice_occurrences
                 if isinstance(choice := occurrence.get("choice"), dict)
             ]
+            # Do not schedule an LLM memory task when there is no new dialogue
+            # in this batch at all: it would summarize the same archived content
+            # again and only produce duplicate summarize_scene calls.
+            if not context.get("new_stable_lines") and not context.get("new_choices"):
+                self._summary_debug["gate_blocked"] = {
+                    "gate": "empty_new_dialogue",
+                    "scene_id": scene_id,
+                    "route_id": route_id,
+                    "scheduled_line_count": scheduled_line_count,
+                }
+                continue
             covered_choice_keys = [
                 str(occurrence.get("event_key") or "")
                 for occurrence in scheduled_choice_occurrences
