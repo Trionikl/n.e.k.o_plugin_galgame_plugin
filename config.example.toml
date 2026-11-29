@@ -35,6 +35,9 @@ include_speaker = true
 # короткие вспышки текста (уроны, эффекты) не озвучиваются.
 dwell_min_seconds = 10.0
 skip_gap_seconds = 2.0
+# ТЗ 29.11.2026: периодический режим — интервал накопления реплик.
+# 0 недопустим для периодического режима: UI подставляет 30 с.
+respond_min_interval_seconds = 30.0
 # Слой 2 (вероятностное внимание): DEEP/GLANCE/IGNORE с паузой усталости.
 attention_gate_enabled = true
 # Изоляция рассказчика: в режиме narrator push scene_delta агенту
