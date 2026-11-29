@@ -3091,6 +3091,7 @@ class AgentSummaryMixin:
             normalized_tail=normalized_tail,
             choice_group_tail=choice_group_tail,
             shared=shared,
+            choice_limit=choice_limit,
         )
         if not buffered:
             # Буфер не принял пачку (например, пустой boundary_key) — ретируем

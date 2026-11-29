@@ -366,6 +366,21 @@ class _BlockingSummaryGateway(_FakeLLMGateway):
         return {"degraded": False, "summary": f"llm summary for {scene_id}", "diagnostic": ""}
 
 
+async def flush_dialogue_buffer(agent: object, *, timeout: float = 1.0) -> None:
+    """Принудительно сбрасывает накопительный буфер реплик в тестах.
+
+    Раньше каждая стабильная реплика сразу уходила в scene_delta; после
+    внедрения накопительного буфера пуш происходит по таймеру/паузе.
+    Тесты, проверяющие механику пушей, вызывают этот хелпер после
+    tick/observe, чтобы флаш прошёл детерминированно.
+    """
+    store = agent._dialogue_buffer_store()  # type: ignore[attr-defined]
+    generation = agent._scene_capsule_generation  # type: ignore[attr-defined]
+    for boundary_key in list(store.keys()):
+        await agent._dialogue_buffer_flush(boundary_key, generation)  # type: ignore[attr-defined]
+    await agent.drain_summary_tasks(timeout=timeout)  # type: ignore[attr-defined]
+
+
 def _summary_test_line(scene_id: str, index: int, *, session_id: str = "sess-a") -> dict[str, object]:
     del session_id
     return {

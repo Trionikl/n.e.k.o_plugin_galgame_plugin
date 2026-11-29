@@ -76,6 +76,7 @@ class AgentDialogueBufferMixin:
         shared: dict[str, Any],
         content: str,
         item_count: int,
+        choice_limit: int,
     ) -> dict[str, Any]:
         now_mono = time.monotonic()
         return {
@@ -91,6 +92,7 @@ class AgentDialogueBufferMixin:
             "source_identity": source_identity,
             "observation_epoch": observation_epoch,
             "order": order,
+            "choice_limit": max(1, int(choice_limit or 50)),
             "stable_tail": list(normalized_tail),
             "choice_group_tail": list(choice_group_tail),
             "shared": shared,
@@ -158,6 +160,7 @@ class AgentDialogueBufferMixin:
         normalized_tail: tuple[str, ...],
         choice_group_tail: tuple[str, ...],
         shared: dict[str, Any],
+        choice_limit: int = 50,
     ) -> bool:
         boundary_key = str(boundary_key or "")
         if not boundary_key:
@@ -179,8 +182,11 @@ class AgentDialogueBufferMixin:
                 shared=shared,
                 content=content,
                 item_count=len(new_stable_lines) + len(new_choices),
+                choice_limit=choice_limit,
             )
             store[boundary_key] = state
+        else:
+            state["choice_limit"] = max(1, int(choice_limit or 50))
 
         now_mono = time.monotonic()
         state["last_mono"] = now_mono
@@ -253,7 +259,9 @@ class AgentDialogueBufferMixin:
             # Нет новых строк — перепланировать не нужно, но таймер уже стоит.
             return True
 
-        if len(state["items"]) == 1 and not added_choices:
+        if len(state["items"]) == 1:
+            # Один элемент (строка или выбор) — одиночный формат капсулы
+            # (содержит «Объект ответа:»), совместимый со старым планировщиком.
             state["single_content"] = content
         else:
             # Пачка из нескольких строк — одиночный формат больше не применим.
@@ -468,15 +476,22 @@ class AgentDialogueBufferMixin:
                 store.pop(boundary_key, None)
                 return
 
-            # Контент: одна строка — одиночный формат (совместимость), пачка —
-            # batch-блок «События/диалог за последние N секунд».
-            if len(lines) == 1 and not choices:
+            # Ограничение числа вариантов выбора (choice_limit из конфига) —
+            # старый планировщик обрезал new_choices до этого лимита.
+            choice_limit = max(1, int(state.get("choice_limit") or 50))
+            if len(choices) > choice_limit:
+                choices = choices[-choice_limit:]
+
+            # Контент: один элемент (строка или выбор) — одиночный формат
+            # (совместимость со старым планировщиком), пачка — batch-блок
+            # «События/диалог за последние N секунд».
+            if (len(lines) + len(choices)) == 1:
                 content = str(state.get("single_content") or "").strip()
                 if not content:
                     content = self._format_scene_delta_batch_for_cat(
                         lines=lines,
                         seconds=window_seconds,
-                        choices=[],
+                        choices=choices,
                         max_lines=int(self._DIALOGUE_BUFFER_MAX_BATCH_LINES),
                         budget=int(self._DIALOGUE_BUFFER_BUDGET_CHARS),
                     )
@@ -516,7 +531,10 @@ class AgentDialogueBufferMixin:
                 data_source=str(state.get("data_source") or ""),
                 source_identity=str(state.get("source_identity") or ""),
                 content=content,
-                event_keys=tuple(event_keys),
+                # В ledger должны коммититься ВСЕ consumed event_keys
+                # (включая superseded от отменённых задач), а не только
+                # keys фактически отправленных строк.
+                event_keys=tuple(reserved_keys),
                 stable_tail=tuple(state.get("stable_tail") or ()),
                 choice_group_tail=tuple(state.get("choice_group_tail") or ()),
                 target_line_count=len(lines),
@@ -577,7 +595,11 @@ class AgentDialogueBufferMixin:
                     boundary_key, reason="capsule_buffer_dropped_max_attempts"
                 )
             else:
-                self._dialogue_buffer_schedule_flush(boundary_key)
+                # Не перепланируем retry сразу: отклонённая пачка остаётся в
+                # буфере и будет доставлена при следующем тике/ингсте (или по
+                # таймеру). Раньше капсула с backpressure держалась в retry-таске
+                # до появления новой строки — сохраняем это поведение.
+                pass
         finally:
             state = self._dialogue_buffer_state(boundary_key)
             if state is not None:
@@ -619,6 +641,30 @@ class AgentDialogueBufferMixin:
                         previous, version
                     )
                 self._scene_capsule_reservations.difference_update(reserved_keys)
+            # Буфер не регистрирует свои отложенные капсулы в _scene_capsule_tasks,
+            # поэтому _cancel_scene_capsule_tasks не может пометить их queued-сообщения
+            # как superseded. Делаем это здесь: любой queued scene_delta от этого
+            # буфера с тем же order становится superseded при дропе.
+            buffer_order = int(state.get("order") or 0)
+            if buffer_order > 0:
+                for outbound_item in list(self._outbound_messages):
+                    if str(outbound_item.get("kind") or "") != "scene_delta":
+                        continue
+                    if str(outbound_item.get("status") or "") != "queued":
+                        continue
+                    outbound_meta = outbound_item.get("metadata") or {}
+                    if int(outbound_meta.get("capsule_order") or 0) != buffer_order:
+                        continue
+                    self._mark_message(
+                        outbound_item,
+                        status="superseded",
+                        delivered=False,
+                        metadata={
+                            "cancelled_before_retry": True,
+                            "cancellation_reason": str(reason or "dialogue_buffer_drop"),
+                        },
+                    )
+                self._recent_pushes = self._recent_push_records()
             store.pop(key, None)
             self._dialogue_buffer_trace(
                 "dropped",

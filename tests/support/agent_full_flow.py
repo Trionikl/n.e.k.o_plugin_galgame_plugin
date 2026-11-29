@@ -208,7 +208,25 @@ def _run_in_new_loop(awaitable: Any):
         return runner.run(awaitable)
 
 
+async def flush_dialogue_buffer(agent: object, *, timeout: float = 1.0) -> None:
+    """Принудительно сбрасывает накопительный буфер реплик в тестах.
+
+    Раньше каждая стабильная реплика сразу уходила в scene_delta; после
+    внедрения накопительного буфера флаш идёт по таймеру (periodic/attention).
+    Этот хелпер делает флаш детерминированным после tick/observe.
+    """
+    store = agent._dialogue_buffer_store()  # type: ignore[attr-defined]
+    generation = agent._scene_capsule_generation  # type: ignore[attr-defined]
+    for boundary_key in list(store.keys()):
+        await agent._dialogue_buffer_flush(boundary_key, generation)  # type: ignore[attr-defined]
+    await agent.drain_summary_tasks(timeout=timeout)  # type: ignore[attr-defined]
+
+
 async def _drain_agent_summary_tasks(agent: Any) -> None:
+    # Накопительный буфер: перед проверкой доставленных сообщений надо
+    # принудительно сбросить накопленные реплики (флаш по таймеру в тестах
+    # не успевает сработать).
+    await flush_dialogue_buffer(agent)
     for _ in range(4):
         tasks = [*agent._summary_tasks, *agent._scene_capsule_tasks]
         if not tasks:
