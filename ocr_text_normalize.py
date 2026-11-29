@@ -80,6 +80,7 @@ __all__ = [
     "_looks_like_self_ui_text",
     "_looks_like_self_window_path",
     "_looks_like_self_window_title",
+    "_looks_like_shop_menu_line",
     "_normalize_window_title",
     "_ocr_score_weight",
     "_ocr_stability_key",
@@ -492,6 +493,64 @@ def _looks_like_cyrillic_dialogue_sentence(normalized: str) -> bool:
     if _significant_char_count(text) < 8:
         return False
     return True
+
+
+# ТЗ 29.11.2026: строки магазинов/инвентарей («Earbuds у2О,ооо Вернуться»)
+# проходят как диалог, потому что это одна составная строка без реплики.
+# Фильтруем по совокупности признаков, а не по одному слову — иначе режем
+# живые реплики вида «Мне нужно вернуться назад» или «Купить за 2000 рублей».
+_SHOP_MENU_NAV_RE = re.compile(
+    r"(?<![\w])(?:вернуться|вернутся|назад|закрыть|отмена|отменить|"
+    r"back|return|close|cancel)(?![\w])",
+    re.IGNORECASE,
+)
+_SHOP_MENU_GOODS_RE = re.compile(
+    r"(?<![\w])(?:earbuds?|headphones?|headset|наушники|товар|предмет|item)(?![\w])",
+    re.IGNORECASE,
+)
+_SHOP_MENU_PRICE_PREFIX_RE = re.compile(r"[¥$€₽]\s?\d")
+_SHOP_MENU_PRICE_SUFFIX_RE = re.compile(
+    r"\d[\d\s.,]{1,8}\s?(?:₽|руб\.?|рублей|р\.|¥|\$|€)", re.IGNORECASE
+)
+# OCR-искажённая цена вида «у2О,ооо», «x2,000», «×2000»: множитель + цифры,
+# причём после первой цифры обязателен ещё один цифровой/гомоглифный символ,
+# чтобы «у 2-х друзей» не считалось ценой.
+_SHOP_MENU_PRICE_MULTIPLIER_RE = re.compile(
+    r"[x×уy]\s?\d[\d\s.,]*[0-9оoOО]"
+)
+_SHOP_MENU_SENTENCE_PUNCT_RE = re.compile(r"[.!?…。！？]")
+
+
+def _looks_like_shop_menu_line(normalized: str) -> bool:
+    """Строка магазина/инвентаря, а не реплика диалога.
+
+    Блокируем только при связке признаков:
+    - товар + (цена или навигационная кнопка);
+    - цена + навигационная кнопка.
+    Одиночные «Купить за 2000 рублей» (реальный выбор игрока) и
+    «Мне нужно вернуться назад» (реплика) не режутся. Строки с
+    диалоговой пунктуацией не трогаем вовсе.
+    """
+    text = str(normalized or "").replace("\n", " ").strip()
+    if not text or len(text) > 160:
+        return False
+    # Аббревиатура «руб.»/«р.» — не конец реплики: не считаем её диалоговой
+    # пунктуацией, иначе «Наушники 2,000 руб. Назад» уйдёт от фильтра.
+    punct_probe = text.replace("руб.", "руб").replace("р.", "р")
+    if _SHOP_MENU_SENTENCE_PUNCT_RE.search(punct_probe):
+        return False
+    lowered = text.lower()
+    has_price = bool(
+        _SHOP_MENU_PRICE_PREFIX_RE.search(text)
+        or _SHOP_MENU_PRICE_SUFFIX_RE.search(text)
+        or _SHOP_MENU_PRICE_MULTIPLIER_RE.search(lowered)
+    )
+    has_goods = bool(_SHOP_MENU_GOODS_RE.search(lowered))
+    has_nav = bool(_SHOP_MENU_NAV_RE.search(lowered))
+    if has_goods and (has_price or has_nav):
+        return True
+    return bool(has_price and has_nav)
+
 
 
 def _clean_ocr_dialogue_text(text: str) -> str:

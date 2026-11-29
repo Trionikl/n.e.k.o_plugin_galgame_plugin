@@ -128,6 +128,7 @@ from .ocr_runtime_types import (
     _looks_like_noise_normalized_text,
     _looks_like_ocr_dialogue_normalized_text,
     _looks_like_self_ui_text,
+    _looks_like_shop_menu_line,
     _MenuConsumeResult,
     _normalize_window_title,
     _ocr_stability_key,
@@ -1027,6 +1028,10 @@ class TextMixin:
             return "noise"
         if _looks_like_game_overlay_normalized_text(cleaned_text):
             return "overlay"
+        if _looks_like_shop_menu_line(cleaned_text):
+            # ТЗ 29.11.2026: строки магазина/инвентаря («Earbuds у2О,ооо
+            # Вернуться») больше не уходят агенту как реплики.
+            return "menu_ui"
         if self._active_filter_profile() == FILTER_PROFILE_MMO_RELAXED:
             if not _looks_like_mmo_relaxed_dialogue_normalized_text(cleaned_text):
                 return "no_dialogue_layout"
