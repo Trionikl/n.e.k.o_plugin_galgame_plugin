@@ -1116,6 +1116,23 @@
               </div>
               <small class="field-note" data-i18n="ui.advanced.dwell.note">Задержка (1–120 c) действует в режиме Рассказчик: реплика озвучивается, если продержалась на экране указанное время. Меньше — быстрее реакция, больше — пропускает мимолётный текст.</small>
             </div>
+            <div class="m-advanced-block">
+              <span class="m-advanced-label" data-i18n="ui.advanced.interval.label">Частота ответов агента (периодический режим)</span>
+              <div class="m-advanced-actions">
+                <input type="number" id="mRespondIntervalInput" class="m-number-input" min="1" max="600" step="1" value="30"
+                  title="Интервал периодического режима: агент получает одну пачку накопленных реплик раз в N секунд."
+                  data-tip="Периодический режим: один запрос с накопленными репликами раз в N секунд (1–600 с)."
+                  data-tip-on="Новое значение применится после «Сохранить»."
+                  data-tip-off="Останется прежнее значение."
+                  data-i18n-title="ui.advanced.interval.input_title" />
+                <button id="mRespondIntervalSaveBtn" class="m-btn m-btn-primary" type="button" data-i18n="ui.button.save"
+                  data-tip="Применить новый интервал периодического режима."
+                  data-tip-on="Интервал сохранён и применяется к следующей пачке."
+                  data-tip-off="Изменения останутся локальными."
+                  >Сохранить</button>
+              </div>
+              <small class="field-note" data-i18n="ui.advanced.interval.note">В периодическом режиме агент копит реплики и отвечает одной пачкой раз в N секунд (1–600). 0 недопустим — используется 30 с.</small>
+            </div>
           <div class="m-advanced-block">
             <span class="m-advanced-label">Алгоритм сопровождения</span>
             <div class="m-seg" id="mCompanionAlgSwitch" role="radiogroup" aria-label="Алгоритм сопровождения">

@@ -3065,11 +3065,13 @@ class GalgamePlugin(
         value = overrides.get(STORE_NARRATOR_RESPOND_MIN_INTERVAL_SECONDS)
         if value is not None:
             try:
-                self._cfg.narrator.narrator_respond_min_interval_seconds = max(
-                    0.0, float(value)
-                )
+                parsed_interval = float(str(value).strip().replace(",", "."))
             except (TypeError, ValueError):
-                pass
+                parsed_interval = None
+            if parsed_interval is not None:
+                self._cfg.narrator.narrator_respond_min_interval_seconds = min(
+                    3600.0, max(0.0, parsed_interval)
+                )
 
         # R7 (ТЗ 27.11.2026): «Озвучивать после N секунд стабильного текста».
         # Дефолт 10, границы 1..120; нечисловое значение отклоняется (поле

@@ -7048,6 +7048,14 @@ function renderPipelineMonitorModern(values) {
     && values.narratorDwell > 0) {
     dwellInput.value = String(Math.round(values.narratorDwell));
   }
+  // ТЗ 29.11.2026: зеркало интервала периодического режима в поле настроек.
+  const respondIntervalInput = document.getElementById('mRespondIntervalInput');
+  if (respondIntervalInput
+    && document.activeElement !== respondIntervalInput
+    && Number.isFinite(values.narratorRespondInterval)
+    && values.narratorRespondInterval > 0) {
+    respondIntervalInput.value = String(Math.round(values.narratorRespondInterval));
+  }
   // ТЗ 28.11: зеркало активного алгоритма сопровождения в тумблере.
   const algSwitch = document.getElementById('mCompanionAlgSwitch');
   if (algSwitch) {
@@ -10182,6 +10190,42 @@ document.getElementById('mDwellSaveBtn')?.addEventListener('click', async () => 
   }
 });
 
+// ТЗ 29.11.2026: интервал периодического режима (частота ответов агента).
+// Копим подтверждённые реплики и отдаём агенту одной пачкой раз в N секунд.
+document.getElementById('mRespondIntervalSaveBtn')?.addEventListener('click', async () => {
+  const input = document.getElementById('mRespondIntervalInput');
+  const saveBtn = document.getElementById('mRespondIntervalSaveBtn');
+  if (!input || input.disabled) {
+    return;
+  }
+  const raw = String(input.value || '').trim().replace(',', '.');
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 1 || value > 600) {
+    input.classList.add('m-number-input-invalid');
+    setTimeout(() => input.classList.remove('m-number-input-invalid'), 1200);
+    setFlash(uiT('ui.flash.interval_invalid', 'Интервал должен быть числом от 1 до 600 секунд'), 'error');
+    return;
+  }
+  input.disabled = true;
+  if (saveBtn) saveBtn.disabled = true;
+  try {
+    const result = await callPlugin('galgame_set_narrator_settings', { min_interval_seconds: value });
+    input.value = String(Math.round(value));
+    setFlash(
+      uiTf('ui.flash.interval_saved', 'Интервал периодического режима сохранён: {n} с', { n: Math.round(value) }),
+      'success',
+    );
+    if (latestStatus && result && Number.isFinite(Number(result.narrator_respond_min_interval_seconds))) {
+      latestStatus.narrator_respond_min_interval_seconds = Number(result.narrator_respond_min_interval_seconds);
+    }
+  } catch (error) {
+    setFlash(`Не удалось сохранить интервал: ${error instanceof Error ? error.message : String(error)}`, 'error');
+  } finally {
+    input.disabled = false;
+    if (saveBtn) saveBtn.disabled = false;
+  }
+});
+
 // ТЗ 28.11: переключатель алгоритма сопровождения
 // (периодический интервал <-> трёхслойное вероятностное внимание).
 // ТЗ 28.11 UI3: optimistic UI — подсветка ставится мгновенно по клику,
@@ -10203,7 +10247,18 @@ mCompanionAlgSwitch?.querySelectorAll('.m-seg-btn').forEach((btn) => {
     });
     btn.classList.add('is-loading');
     try {
-      const result = await callPlugin('galgame_set_narrator_settings', { attention_gate_enabled: attention });
+      // ТЗ 29.11.2026: при переходе в периодический режим сразу передаём
+      // интервал, иначе на бэкенде остаётся 0 и режим не срабатывает.
+      const intervalInput = document.getElementById('mRespondIntervalInput');
+      const rawInterval = Number(String(intervalInput?.value || '').trim().replace(',', '.'));
+      const statusInterval = Number(latestStatus?.narrator_respond_min_interval_seconds);
+      const intervalValue = Number.isFinite(rawInterval) && rawInterval > 0
+        ? Math.min(600, Math.max(1, rawInterval))
+        : (Number.isFinite(statusInterval) && statusInterval > 0 ? statusInterval : 30);
+      const payload = attention
+        ? { attention_gate_enabled: true }
+        : { attention_gate_enabled: false, min_interval_seconds: intervalValue };
+      const result = await callPlugin('galgame_set_narrator_settings', payload);
       setFlash(
         String(result?.summary || '').trim()
         || (attention
@@ -10211,7 +10266,12 @@ mCompanionAlgSwitch?.querySelectorAll('.m-seg-btn').forEach((btn) => {
           : 'Сопровождение: периодический режим'),
         'success',
       );
-      if (latestStatus) latestStatus.narrator_attention_gate_enabled = attention;
+      if (latestStatus) {
+        latestStatus.narrator_attention_gate_enabled = attention;
+        if (result && Number.isFinite(Number(result.narrator_respond_min_interval_seconds))) {
+          latestStatus.narrator_respond_min_interval_seconds = Number(result.narrator_respond_min_interval_seconds);
+        }
+      }
     } catch (error) {
       // Откат подсветки к прежнему состоянию из статуса.
       algButtons.forEach((el) => {
