@@ -2332,6 +2332,8 @@ class AgentSummaryMixin:
         target_line_count: int,
         target_choice_count: int,
         new_stable_lines: list[Any] | tuple[Any, ...],
+        max_lines_override: int | None = None,
+        dwell_override: float | None = None,
     ) -> bool:
         def freshness_check() -> bool:
             return self._scene_capsule_is_fresh(
@@ -2350,6 +2352,8 @@ class AgentSummaryMixin:
             new_stable_lines,
             scene_id=scene_id,
             route_id=route_id,
+            max_lines_override=max_lines_override,
+            dwell_override=dwell_override,
         )
         capsule_mode = str(shared.get("mode") or "").strip().lower()
         # Изоляция рассказчика (ТЗ): в режиме narrator push scene_delta
@@ -2886,6 +2890,7 @@ class AgentSummaryMixin:
                     previous_retired_version,
                     event_version,
                 )
+            self._dialogue_buffer_drop(boundary_key, reason="scene_push_disabled")
             return
         candidates: list[tuple[int, int, str, int, str, dict[str, Any]]] = []
         for index, item in enumerate(current_lines):
@@ -3066,48 +3071,46 @@ class AgentSummaryMixin:
             )
         )
         choice_group_tail = tuple(current_choice_group_signatures[-4:])
-        task = asyncio.create_task(
-            self._run_scene_capsule_task(
-                lifecycle_generation=self._start_generation,
-                capsule_generation=self._scene_capsule_generation,
-                order=order,
-                observation_epoch=observation_epoch,
-                # scene_delta does not consume the cumulative bridge payload.
-                # Keeping it out of the task also avoids copying reader-private
-                # binary transport state through the JSON-only copy helper.
-                shared=shared,
-                session_id=session_id,
+        # ТЗ 29.11.2026: подтверждённые строки копятся в накопительном буфере и
+        # НЕ уходят в чат/LLM поштучно. Пачка отдаётся одним scene_delta-пушем
+        # (periodic — раз в N секунд, attention — пауза/эвристика/максимум строк).
+        buffered = self._dialogue_buffer_ingest(
+            boundary_key=boundary_key,
+            scene_id=scene_id,
+            route_id=route_id,
+            session_id=session_id,
+            data_source=data_source,
+            source_identity=source_identity,
+            observation_epoch=observation_epoch,
+            order=order,
+            new_stable_lines=new_stable_lines,
+            new_choices=new_choices,
+            content=content,
+            event_keys=list(consumed_event_keys),
+            event_versions=dict(consumed_event_versions),
+            normalized_tail=normalized_tail,
+            choice_group_tail=choice_group_tail,
+            shared=shared,
+        )
+        if not buffered:
+            # Буфер не принял пачку (например, пустой boundary_key) — ретируем
+            # версии, чтобы планировщик не завис на этих event_keys.
+            for event_key in consumed_event_keys:
+                version = int(consumed_event_versions.get(event_key, 0) or 0)
+                previous = int(
+                    self._scene_capsule_retired_event_versions.get(event_key) or 0
+                )
+                self._scene_capsule_retired_event_versions[event_key] = max(
+                    previous, version
+                )
+            self._dialogue_buffer_trace(
+                "buffer_rejected",
+                boundary_key=boundary_key,
                 scene_id=scene_id,
                 route_id=route_id,
-                boundary_key=boundary_key,
-                data_source=data_source,
-                source_identity=source_identity,
-                content=content,
-                event_keys=consumed_event_keys,
-                stable_tail=normalized_tail,
-                choice_group_tail=choice_group_tail,
-                target_line_count=len(new_stable_lines),
-                target_choice_count=min(
-                    len(new_choices),
-                    choice_limit,
-                ),
-                new_stable_lines=new_stable_lines,
+                order=order,
+                event_keys=len(consumed_event_keys),
             )
-        )
-        self._track_scene_capsule_task(
-            task,
-            order=order,
-            event_keys=consumed_event_keys,
-            meta={
-                "order": order,
-                "scene_id": scene_id,
-                "route_id": route_id,
-                "observation_epoch": observation_epoch,
-                "event_count": len(consumed_event_keys),
-                "event_keys": list(consumed_event_keys),
-                "event_versions": consumed_event_versions,
-            },
-        )
 
     def _build_local_scene_summary_from_context(
         self,

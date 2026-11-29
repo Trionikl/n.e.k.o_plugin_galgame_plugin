@@ -553,6 +553,7 @@ class AgentLifecycleMixin:
         )
         self._scene_summary_repeat_reservations.clear()
         self._scene_capsule_reservations.clear()
+        self._dialogue_buffer_drop_all(reason="scene_summary_repeat_guard_reset")
         if trusted_handoff:
             # Observation currently classifies OCR -> trusted-reader as a real
             # session reset.  Preserve only successfully submitted capsule
@@ -604,6 +605,7 @@ class AgentLifecycleMixin:
         self._planning_choice_signature = ()
         self._planning_started_at = 0.0
         self._starting_actuation = False
+        self._dialogue_buffer_drop_all(reason="loop_bound_state_clear")
         self._start_generation += 1
 
     @staticmethod
@@ -636,6 +638,7 @@ class AgentLifecycleMixin:
         reason: str,
         retire: bool,
     ) -> None:
+        self._dialogue_buffer_drop_all(reason=reason)
         tasks = list(self._scene_capsule_tasks)
         pending = [task for task in tasks if not task.done()]
         pending_set = set(pending)

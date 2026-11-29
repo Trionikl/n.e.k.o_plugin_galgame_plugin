@@ -5,6 +5,7 @@ from .agent_choice_planning import AgentChoicePlanningMixin
 from .agent_consult import AgentConsultMixin
 from .agent_context import AgentContextMixin
 from .agent_diagnostics import AgentDiagnosticsMixin
+from .agent_dialogue_buffer import AgentDialogueBufferMixin
 from .agent_lifecycle import AgentLifecycleMixin
 from .agent_narrator import GalgameNarratorMixin
 from .agent_observation import AgentObservationMixin
@@ -43,6 +44,7 @@ class GameLLMAgent(
     AgentStrategyMixin,
     AgentSceneStateMixin,
     AgentSyncMixin,
+    AgentDialogueBufferMixin,
     AgentSummaryMixin,
     AgentSceneContextMixin,
     AgentContextMixin,

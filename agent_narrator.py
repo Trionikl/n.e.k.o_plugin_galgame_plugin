@@ -263,6 +263,8 @@ class GalgameNarratorMixin:
         *,
         scene_id: str,
         route_id: str,
+        max_lines_override: int | None = None,
+        dwell_override: float | None = None,
     ) -> None:
         """Слой 1 (физика времени чтения): dwell-гейт перед наррацией.
 
@@ -301,10 +303,15 @@ class GalgameNarratorMixin:
         if isinstance(newest, Mapping):
             raw_key = f"{newest.get('speaker') or ''}:{newest.get('text') or ''}"
             candidate_key = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()[:16]
-        if dwell_seconds <= 0.0 or not candidate_key:
+        if dwell_seconds <= 0.0 or not candidate_key or dwell_override is not None:
             # Гейт выключен или кандидат нечитаем — прежнее поведение.
             await self._narrate_lines_core(
-                shared, lines, scene_id=scene_id, route_id=route_id
+                shared,
+                lines,
+                scene_id=scene_id,
+                route_id=route_id,
+                max_lines_override=max_lines_override,
+                dwell_override=dwell_override,
             )
             return
         # Та же реплика уже ждёт своего dwell — не пересобираем таймер.
@@ -324,6 +331,8 @@ class GalgameNarratorMixin:
                 route_id=route_id,
                 dwell_seconds=dwell_seconds,
                 candidate_key=candidate_key,
+                max_lines_override=max_lines_override,
+                dwell_override=dwell_override,
             )
         )
         self._narrator_pending_dwell_task = task
@@ -368,6 +377,8 @@ class GalgameNarratorMixin:
         route_id: str,
         dwell_seconds: float,
         candidate_key: str,
+        max_lines_override: int | None = None,
+        dwell_override: float | None = None,
     ) -> None:
         try:
             await asyncio.sleep(dwell_seconds)
@@ -393,7 +404,12 @@ class GalgameNarratorMixin:
             )
             return
         await self._narrate_lines_core(
-            shared, lines, scene_id=scene_id, route_id=route_id
+            shared,
+            lines,
+            scene_id=scene_id,
+            route_id=route_id,
+            max_lines_override=max_lines_override,
+            dwell_override=dwell_override,
         )
 
     async def _narrate_lines_core(
@@ -403,6 +419,8 @@ class GalgameNarratorMixin:
         *,
         scene_id: str,
         route_id: str,
+        max_lines_override: int | None = None,
+        dwell_override: float | None = None,
     ) -> None:
         mode = str(shared.get("mode") or "").strip().lower()
         if mode not in _NARRATOR_ALLOWED_MODES:
@@ -509,6 +527,8 @@ class GalgameNarratorMixin:
         max_chars = conf.get("max_chars", 240)
         drop_after = conf.get("drop_after", 12.0)
         max_lines = conf.get("max_lines", 3)
+        if max_lines_override is not None:
+            max_lines = max(int(max_lines), int(max_lines_override))
         include_speaker = conf.get("include_speaker", True)
 
         # valid_lines: (sub_text, speak_text, speaker) — sub_text уходит в

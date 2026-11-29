@@ -325,6 +325,97 @@ class AgentSceneContextMixin:
         return "\n".join(parts).strip()
 
     @classmethod
+    def _format_scene_delta_batch_for_cat(
+        cls,
+        *,
+        lines: list[dict[str, Any]],
+        seconds: float,
+        choices: list[dict[str, Any]] | None = None,
+        max_lines: int = 7,
+        budget: int = 1600,
+    ) -> str:
+        """Build a bounded batch capsule for the cat-facing queue.
+
+        ТЗ 29.11.2026: пачка накопленных реплик уходит одним блоком вида
+        «События/диалог за последние N секунд:» + «- Персонаж: реплика».
+        Одиночный формат _format_scene_delta_for_cat не меняется — он остаётся
+        для поточечной обратной совместимости (юнит-тесты).
+        """
+        confirmed: list[dict[str, Any]] = []
+        for item in list(lines or []):
+            if not isinstance(item, dict):
+                continue
+            if not str(item.get("text") or "").strip():
+                continue
+            stability = str(item.get("stability") or "").strip().lower()
+            if stability and stability != "stable":
+                continue
+            confirmed.append(item)
+
+        normalized_choice_limit = max(
+            1,
+            int(cls._SCENE_DELTA_CHOICE_LIMIT),
+        )
+        choices_delta = [
+            item
+            for item in list(choices or [])
+            if isinstance(item, dict)
+            and str(item.get("text") or item.get("label") or "").strip()
+        ][-normalized_choice_limit:]
+        if not confirmed and not choices_delta:
+            return ""
+
+        # Обрезка пачки по max_lines и общему бюджету.
+        batch = confirmed[:max_lines]
+        parts: list[str] = [
+            "Галгейм: живое обновление сюжета:",
+            "",
+        ]
+        n_seconds = max(1, int(round(float(seconds or 1.0))))
+        if n_seconds % 10 == 1 and n_seconds % 100 != 11:
+            seconds_word = "секунду"
+        elif n_seconds % 10 in (2, 3, 4) and n_seconds % 100 not in (12, 13, 14):
+            seconds_word = "секунды"
+        else:
+            seconds_word = "секунд"
+        parts.append(f"События/диалог за последние {n_seconds} {seconds_word}:")
+        used = sum(len(part) for part in parts)
+        for line in batch:
+            speaker = str(line.get("speaker") or "").strip() or "Рассказчик"
+            text = str(line.get("text") or "").strip()[:120]
+            if not text:
+                continue
+            rendered = f"- {speaker}: {text}"
+            if used + len(rendered) + 1 > budget:
+                break
+            parts.append(rendered)
+            used += len(rendered) + 1
+
+        selected_choices: list[str] = []
+        visible_choices: list[str] = []
+        for choice in choices_delta:
+            rendered = cls._format_choice_text(
+                {**choice, "text": choice.get("text") or choice.get("label")}
+            )
+            if not rendered:
+                continue
+            state = cls._normalized_choice_state(choice)
+            if state == "visible":
+                visible_choices.append(rendered)
+            else:
+                selected_choices.append(rendered)
+        if selected_choices:
+            parts.append("")
+            parts.append("Игрок только что выбрал:")
+            parts.extend(f"- {choice}" for choice in selected_choices)
+        if visible_choices:
+            parts.append("")
+            parts.append("Только что появились видимые варианты:")
+            parts.extend(f"- {choice}" for choice in visible_choices)
+
+        return "\n".join(parts).strip()
+
+    @classmethod
     def _format_scene_context_for_cat(
         cls,
         *,
