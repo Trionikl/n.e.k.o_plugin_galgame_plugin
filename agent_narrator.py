@@ -461,9 +461,21 @@ class GalgameNarratorMixin:
         # Троттлинг ответов агента: ДО валидации и LLM-вызова. Контекст сцены
         # (scene_delta) не трогаем — агент продолжает «видеть» сюжет, просто
         # не комментирует каждую реплику.
+        #
+        # ТЗ 30.11: троттлинг и гейты внимания — механика КОМПАНЬОНА. Диктор
+        # (mode == narrator / pipeline == direct) обязан озвучивать каждую
+        # стабильную реплику; его единственные фильтры — dwell и skip_gap
+        # (проверяются выше, в _maybe_narrate_lines).
+        narrator_direct_mode = (
+            mode == "narrator" or pipeline == "direct"
+        )
         min_respond_interval = float(conf.get("min_respond_interval", 0.0) or 0.0)
         last_respond_at = float(getattr(self, "_narrator_last_respond_at", 0.0) or 0.0)
-        if min_respond_interval > 0.0 and (now_mono - last_respond_at) < min_respond_interval:
+        if (
+            not narrator_direct_mode
+            and min_respond_interval > 0.0
+            and (now_mono - last_respond_at) < min_respond_interval
+        ):
             self._narrator_trace(
                 f"dropped: respond_rate_limited since_last_s="
                 f"{round(now_mono - last_respond_at, 1)} < min={min_respond_interval:g} "
@@ -477,13 +489,18 @@ class GalgameNarratorMixin:
         # пропуск. Между «внимательными» ответами счётчик усталости
         # съедает несколько реплик подряд без обращения к LLM.
         #
+        # ТЗ 30.11: гейт применяется ТОЛЬКО к компаньону (mode == companion,
+        # pipeline == agent). Для диктора (narrator / direct) кубик внимания,
+        # декремент _streak_fatigue и attention_fatigue-drop полностью
+        # пропускаются — диктор читает каждую стабильную реплику.
+        #
         # Интеграция с UI («ЧАСТОТА ОТВЕТОВ АГЕНТА»,
         # narrator_respond_min_interval_seconds): чем реже пользователь
         # просит агент отвечать, тем сильнее сдвигается кубик к молчанию
         # (IGNORE получает бонус +5% на каждые 30 с интервала, потолок
         # +15% при 120 c+). DEEP-диапазон остаётся 25%.
         glance = False
-        if bool(conf.get("attention_gate_enabled", False)):
+        if bool(conf.get("attention_gate_enabled", False)) and not narrator_direct_mode:
             fatigue = int(getattr(self, "_streak_fatigue", 0) or 0)
             if fatigue > 0:
                 self._streak_fatigue = fatigue - 1

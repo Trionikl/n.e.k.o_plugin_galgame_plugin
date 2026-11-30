@@ -153,10 +153,11 @@ class AgentLifecycleMixin:
         self._scene_capsule_observation_epoch = 0
         self._scene_capsule_input_marker = ""
         # ТЗ 30.11: текущий scope (сцена/маршрут) планировщика капсул и
-        # одноразовый флаг рестарта потока (детектится в
-        # _build_scene_capsule_input_marker). Нужны, чтобы
+        # флаг рестарта потока (детектится в _build_scene_capsule_input_marker,
+        # seq-обрыв = настоящая граница наблюдения). Нужны, чтобы
         # scene_capsule_input_changed сбрасывал буфер только на настоящих
-        # границах (сцена/save/рестарт), а не на каждой новой строке.
+        # границах (сцена/save/рестарт потока), а не на каждой новой строке:
+        # строки одной сцены копятся в накопительном буфере до флаша.
         self._scene_capsule_scope_scene_id = ""
         self._scene_capsule_scope_route_id = ""
         self._scene_capsule_stream_restarted = False

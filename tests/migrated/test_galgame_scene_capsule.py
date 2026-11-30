@@ -44,10 +44,11 @@ def _capsule_shared(
     lines: list[dict[str, object]],
     scene_id: str = "scene-a",
     session_id: str = "sess-a",
+    mode: str = "companion",
 ) -> dict[str, object]:
     latest = lines[-1] if lines else {}
     return _shared_state(
-        mode="companion",
+        mode=mode,
         session_id=session_id,
         last_seq=max((int(item.get("seq") or 0) for item in events), default=0),
         snapshot=_session_state(
@@ -746,6 +747,8 @@ async def test_route_less_line_event_inherits_current_route_for_capsule(
     response_target = str(ctx.pushed_messages[0]["content"]).split(
         "Объект ответа:", 1
     )[-1]
+    # Внутри одного tick рендерится только самая свежая строка (R8): более
+    # старая реплика консьюмится как superseded и в контент не попадает.
     assert str(line["text"]) in response_target
     assert str(old_line["text"]) not in response_target
 
@@ -2124,6 +2127,9 @@ async def test_new_capsule_cancels_old_retry_and_commits_superseded_events(
     response_target = str(last_pushed["content"]).split(
         "Объект ответа:", 1
     )[-1]
+    # Внутри одного tick рендерится только самая свежая строка (R8): первая
+    # реплика доставляется собственным флашем (inline-retry после
+    # backpressure), поэтому во второй пачке содержится только line 2.
     assert str(second_line["text"]) in response_target
     assert str(first_line["text"]) not in response_target
     assert all(item["status"] != "queued" for item in agent._recent_pushes)
@@ -7598,3 +7604,168 @@ def test_recurring_fallback_only_visible_menu_is_not_shadowed_by_old_event(
             if item.get("snapshot_fallback")
         ]
     ) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.plugin_unit
+async def test_narrator_mode_flush_commits_without_scene_delta(
+    tmp_path: Path,
+) -> None:
+    """ТЗ 30.11: изоляция рассказчика — не сетевая ошибка.
+
+    При narrator_scene_delta_enabled=false флаш буфера обязан завершаться
+    успехом (True): буфер очищается, ключи коммитятся в леджер, никаких
+    flush_rejected / capsule_buffer_dropped_max_attempts."""
+    plugin_dir, bridge_root = _make_plugin_dirs(tmp_path)
+    ctx = _Ctx(plugin_dir, _make_effective_config(bridge_root))
+    agent = GameLLMAgent(
+        plugin=GalgameBridgePlugin(ctx),
+        logger=_Logger(),
+        llm_gateway=_FakeLLMGateway(),
+        host_adapter=_FakeHostAdapter(),
+        config=build_config(_make_effective_config(bridge_root)),
+    )
+    line = _summary_test_line("scene-a", 1)
+    event = _summary_test_line_event("scene-a", 1, seq=1)
+    shared = _capsule_shared(events=[event], lines=[line], mode="narrator")
+
+    await agent.tick(shared)
+    await agent.tick(shared)
+    await flush_dialogue_buffer(agent, timeout=1.0)
+
+    # scene_delta не доставляется (изоляция рассказчика).
+    assert all(
+        item["metadata"]["kind"] != "scene_delta"
+        for item in ctx.pushed_messages
+    )
+    # Буфер считает задачу закрытой: состояние очищено, ключи закоммичены.
+    assert agent._dialogue_buffer_store() == {}
+    assert any(
+        list(item.get("committed_event_keys") or [])
+        for item in agent._scene_capsule_delivery_ledger.values()
+    )
+    # Повторный tick той же истории не переигрывает доставку заново.
+    pushed_before = len(ctx.pushed_messages)
+    await agent.tick(shared)
+    await flush_dialogue_buffer(agent, timeout=1.0)
+    assert len(ctx.pushed_messages) == pushed_before
+
+
+@pytest.mark.asyncio
+@pytest.mark.plugin_unit
+async def test_narrator_scene_delta_enabled_still_pushes(
+    tmp_path: Path,
+) -> None:
+    """ТЗ 30.11: при scene_delta_enabled=true капсула narrator доставляет
+    scene_delta (ai_behavior="read") и коммитит леджер как обычно."""
+    plugin_dir, bridge_root = _make_plugin_dirs(tmp_path)
+    effective_config = _make_effective_config(
+        bridge_root,
+        narrator={"scene_delta_enabled": True},
+    )
+    ctx = _Ctx(plugin_dir, effective_config)
+    agent = GameLLMAgent(
+        plugin=GalgameBridgePlugin(ctx),
+        logger=_Logger(),
+        llm_gateway=_FakeLLMGateway(),
+        host_adapter=_FakeHostAdapter(),
+        config=build_config(effective_config),
+    )
+    line = _summary_test_line("scene-a", 1)
+    event = _summary_test_line_event("scene-a", 1, seq=1)
+    shared = _capsule_shared(events=[event], lines=[line], mode="narrator")
+
+    await agent.tick(shared)
+    await agent.tick(shared)
+    await flush_dialogue_buffer(agent, timeout=1.0)
+
+    assert any(
+        item["metadata"]["kind"] == "scene_delta"
+        for item in ctx.pushed_messages
+    )
+    assert agent._dialogue_buffer_store() == {}
+    assert any(
+        list(item.get("committed_event_keys") or [])
+        for item in agent._scene_capsule_delivery_ledger.values()
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.plugin_unit
+async def test_narrator_ignores_attention_fatigue(tmp_path: Path) -> None:
+    """ТЗ 30.11: гейт внимания (DEEP/GLANCE/IGNORE + усталость) — механика
+    компаньона. Диктор обязан озвучивать каждую стабильную реплику: с
+    выставленным _streak_fatigue и включённым attention gate наррация всё
+    равно проходит, счётчик не трогается."""
+    plugin_dir, bridge_root = _make_plugin_dirs(tmp_path)
+    effective_config = _make_effective_config(
+        bridge_root,
+        narrator={"attention_gate_enabled": True},
+    )
+    agent = GameLLMAgent(
+        plugin=GalgameBridgePlugin(ctx := _Ctx(plugin_dir, effective_config)),
+        logger=_Logger(),
+        llm_gateway=_FakeLLMGateway(
+            narrate_payload={"narration": "Готово", "degraded": False}
+        ),
+        host_adapter=_FakeHostAdapter(),
+        config=build_config(effective_config),
+    )
+    agent._streak_fatigue = 10
+    shared = {"mode": "narrator", "push_notifications": True}
+
+    await agent._narrate_lines_core(
+        shared,
+        _narrator_test_lines(),
+        scene_id="scene-a",
+        route_id="route-a",
+    )
+
+    assert agent._streak_fatigue == 10
+    assert any(
+        item["metadata"]["kind"] == "narration"
+        for item in ctx.pushed_messages
+    )
+
+
+def _narrator_test_lines() -> list[dict[str, object]]:
+    loop = asyncio.get_running_loop()
+    return [
+        {
+            "speaker": "Сирена",
+            "text": "Тишина над руинами",
+            "line_id": "line-tts-1",
+            "ts": loop.time(),
+        }
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.plugin_unit
+async def test_companion_attention_fatigue_still_drops(tmp_path: Path) -> None:
+    """ТЗ 30.11: для компаньона усталость внимания сохраняется — гейт
+    продолжает дропать реплики, пока счётчик не обнулится."""
+    plugin_dir, bridge_root = _make_plugin_dirs(tmp_path)
+    effective_config = _make_effective_config(
+        bridge_root,
+        narrator={"attention_gate_enabled": True},
+    )
+    agent = GameLLMAgent(
+        plugin=GalgameBridgePlugin(_Ctx(plugin_dir, effective_config)),
+        logger=_Logger(),
+        llm_gateway=_FakeLLMGateway(),
+        host_adapter=_FakeHostAdapter(),
+        config=build_config(effective_config),
+    )
+    agent._streak_fatigue = 3
+    shared = {"mode": "companion", "push_notifications": True}
+
+    await agent._narrate_lines_core(
+        shared,
+        _narrator_test_lines(),
+        scene_id="scene-a",
+        route_id="route-a",
+    )
+
+    assert agent._streak_fatigue == 2
+

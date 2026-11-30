@@ -1383,6 +1383,7 @@
   "ui.tooltip.tts.off": "完全停用語音輸出。",
   "ui.advanced.tab.ocr": "OCR",
   "ui.advanced.tab.common": "通用",
+  "ui.advanced.tab.companion": "陪伴",
   "ui.advanced.tab.narrator": "旁白",
   "ui.advanced.tab.tts": "語音",
   "ui.advanced.tab.companion": "陪伴",

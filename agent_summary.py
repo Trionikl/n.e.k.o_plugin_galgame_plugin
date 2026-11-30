@@ -2328,6 +2328,69 @@ class AgentSummaryMixin:
             return False
         return True
 
+    def _scene_capsule_commit_delivery_ledger(
+        self,
+        *,
+        boundary_key: str,
+        event_keys: tuple[str, ...],
+        stable_tail: tuple[str, ...],
+        choice_group_tail: tuple[str, ...],
+        source_identity: str,
+        data_source: str,
+        scene_id: str,
+        route_id: str,
+        order: int,
+        target_line_count: int,
+        target_choice_count: int,
+        stale_after_submission: bool,
+    ) -> None:
+        """Коммит доставленных event_keys в леджер границы (ТЗ 30.11).
+
+        Вызывается как при фактической отправке scene_delta агенту, так и
+        при изоляции рассказчика (scene_delta_enabled=false): буфер обязан
+        считать задачу закрытой в обоих случаях — иначе он делает ретраи
+        (flush_rejected) и сбрасывает пачку по max_attempts.
+        """
+        ledger = self._scene_capsule_delivery_ledger.setdefault(
+            boundary_key,
+            {
+                "committed_event_keys": [],
+                "stable_tail": [],
+                "choice_group_tail": [],
+                "source_identity": "",
+                "data_source": "",
+                "scene_id": "",
+                "route_id": "",
+                "memory_handoff_scene_aliases": {},
+            },
+        )
+        committed = list(ledger.get("committed_event_keys") or [])
+        committed.extend(event_keys)
+        # The scheduler prunes this ledger against the complete live history on
+        # every observation.  Do not impose a smaller fixed cap here: one choice
+        # history event can legitimately contribute several occurrence keys.
+        ledger["committed_event_keys"] = list(dict.fromkeys(committed))
+        ledger["stable_tail"] = list(stable_tail[-4:])
+        ledger["choice_group_tail"] = list(choice_group_tail[-4:])
+        ledger["source_identity"] = source_identity
+        ledger["data_source"] = data_source
+        ledger["scene_id"] = scene_id
+        ledger["route_id"] = route_id
+        ledger["last_submitted_order"] = order
+        self._scene_summary_latest_submitted_order = max(
+            self._scene_summary_latest_submitted_order,
+            order,
+        )
+        self._summary_debug["last_capsule_submitted"] = {
+            "scene_id": scene_id,
+            "route_id": route_id,
+            "order": order,
+            "new_stable_line_count": target_line_count,
+            "new_choice_count": target_choice_count,
+            "stale_after_submission": stale_after_submission,
+            "ts": self._utc_now_iso(),
+        }
+
     async def _run_scene_capsule_task(
         self,
         *,
@@ -2402,7 +2465,28 @@ class AgentSummaryMixin:
                 self._pipeline_mark(
                     "generation", outcome="skipped_scene_delta_off"
                 )
-                return False
+                # ТЗ 30.11: изоляция рассказчика — не сетевая ошибка. Наррация
+                # уже озвучена (или будет озвучена в своём dwell-таймере);
+                # scene_delta агенту не доставляется по политике режима.
+                # Буфер обязан считать задачу закрытой: коммитим ключи в
+                # леджер и возвращаем True, иначе _dialogue_buffer_flush
+                # трактует False как сбой доставки, делает ретраи и сбрасывает
+                # пачку по capsule_buffer_dropped_max_attempts.
+                self._scene_capsule_commit_delivery_ledger(
+                    boundary_key=boundary_key,
+                    event_keys=event_keys,
+                    stable_tail=stable_tail,
+                    choice_group_tail=choice_group_tail,
+                    source_identity=source_identity,
+                    data_source=data_source,
+                    scene_id=scene_id,
+                    route_id=route_id,
+                    order=order,
+                    target_line_count=target_line_count,
+                    target_choice_count=target_choice_count,
+                    stale_after_submission=False,
+                )
+                return True
         # narrator: scene_delta — только контекст для LLM-ассистента
         # (ai_behavior="read" = passively ingested на следующий user-turn),
         # без proactive-ответа и без озвучки: озвучивает только наррация.
@@ -2468,45 +2552,20 @@ class AgentSummaryMixin:
         self._last_scene_delta_content_hash = content_hash
         self._pipeline_mark("chat", line_id=content_hash, outcome="delivered")
         stale_after_submission = not freshness_check()
-        ledger = self._scene_capsule_delivery_ledger.setdefault(
-            boundary_key,
-            {
-                "committed_event_keys": [],
-                "stable_tail": [],
-                "choice_group_tail": [],
-                "source_identity": "",
-                "data_source": "",
-                "scene_id": "",
-                "route_id": "",
-                "memory_handoff_scene_aliases": {},
-            },
+        self._scene_capsule_commit_delivery_ledger(
+            boundary_key=boundary_key,
+            event_keys=event_keys,
+            stable_tail=stable_tail,
+            choice_group_tail=choice_group_tail,
+            source_identity=source_identity,
+            data_source=data_source,
+            scene_id=scene_id,
+            route_id=route_id,
+            order=order,
+            target_line_count=target_line_count,
+            target_choice_count=target_choice_count,
+            stale_after_submission=stale_after_submission,
         )
-        committed = list(ledger.get("committed_event_keys") or [])
-        committed.extend(event_keys)
-        # The scheduler prunes this ledger against the complete live history on
-        # every observation.  Do not impose a smaller fixed cap here: one choice
-        # history event can legitimately contribute several occurrence keys.
-        ledger["committed_event_keys"] = list(dict.fromkeys(committed))
-        ledger["stable_tail"] = list(stable_tail[-4:])
-        ledger["choice_group_tail"] = list(choice_group_tail[-4:])
-        ledger["source_identity"] = source_identity
-        ledger["data_source"] = data_source
-        ledger["scene_id"] = scene_id
-        ledger["route_id"] = route_id
-        ledger["last_submitted_order"] = order
-        self._scene_summary_latest_submitted_order = max(
-            self._scene_summary_latest_submitted_order,
-            order,
-        )
-        self._summary_debug["last_capsule_submitted"] = {
-            "scene_id": scene_id,
-            "route_id": route_id,
-            "order": order,
-            "new_stable_line_count": target_line_count,
-            "new_choice_count": target_choice_count,
-            "stale_after_submission": stale_after_submission,
-            "ts": self._utc_now_iso(),
-        }
         return True
 
     def _maybe_schedule_scene_capsule(

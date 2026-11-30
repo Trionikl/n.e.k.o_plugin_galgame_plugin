@@ -945,6 +945,7 @@
   "ui.tooltip.tts.off": "Disable voice output entirely.",
   "ui.advanced.tab.ocr": "OCR",
   "ui.advanced.tab.common": "Common",
+  "ui.advanced.tab.companion": "Companion",
   "ui.advanced.tab.narrator": "Narrator",
   "ui.advanced.tab.tts": "Voice",
   "ui.advanced.tab.companion": "Companion",

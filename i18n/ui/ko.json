@@ -1383,6 +1383,7 @@
   "ui.tooltip.tts.off": "음성 출력을 완전히 비활성화합니다.",
   "ui.advanced.tab.ocr": "OCR",
   "ui.advanced.tab.common": "일반",
+  "ui.advanced.tab.companion": "컴패니언",
   "ui.advanced.tab.narrator": "내레이터",
   "ui.advanced.tab.tts": "음성",
   "ui.advanced.tab.companion": "동행",
