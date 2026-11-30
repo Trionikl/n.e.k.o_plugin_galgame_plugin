@@ -1424,6 +1424,8 @@
   "ui.pipeline.status.speak_failed": "配音失敗 ⚠️",
   "ui.pipeline.status.delivered": "台詞已送達 ✓",
   "ui.pipeline.status.working": "處理中……",
+  "ui.pipeline.status.tts_active": "🔊 旁白：正在配音…",
+  "ui.pipeline.status.fatigue": "⏸ 夥伴休息中（疲勞 {n}）",
   "ui.flash.dwell_saved": "停留時間已儲存：{n} 秒",
   "ui.flash.dwell_invalid": "停留時間必須是 1 到 120 秒之間的數字",
   "ui.flash.sound_check_queued": "測試語句已加入 TTS 佇列"

@@ -701,3 +701,197 @@ async def test_smart_reading_pipeline_skips_tts_on_pass_marker() -> None:
     await asyncio.sleep(0.05)
     assert llm_calls, "LLM должен был вызваться"
     assert tts_chunks == [], "[PASS] не должен доходить до TTS"
+
+
+# ── ТЗ 01.12: защита TTS от отмены и подавление scene_delta усталостью ────
+
+
+@pytest.mark.asyncio
+async def test_direct_tts_cancelled_error_is_logged_not_silent(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """ТЗ 01.12 (A1): CancelledError в прямом TTS больше не глотается
+    молча — в трейс пишется явная запись об отмене, исключение
+    пробрасывается дальше (как и требует контракт asyncio)."""
+    import sys
+
+    from market_plugins.galgame_plugin import agent_narrator as narrator_module
+    from market_plugins.galgame_plugin import trace_log as trace_log_module
+
+    logged: list[tuple[str, str]] = []
+
+    def fake_trace(channel, message, data=None):
+        logged.append((channel, message))
+
+    # В _narrator_direct_tts_speak трейс импортируется локально
+    # (from .trace_log import trace) — патчим источник.
+    monkeypatch.setattr(trace_log_module, "trace", fake_trace)
+
+    class _HangingClient:
+        def __init__(self, timeout=None, proxy=None, trust_env=False):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, json=None):
+            await asyncio.sleep(10)  # зависаем — отменяем извне
+
+    class _FakeHttpxModule:
+        AsyncClient = _HangingClient
+
+    monkeypatch.setitem(sys.modules, "httpx", _FakeHttpxModule())
+
+    conf = {
+        "tts_api_port": 48999,
+        "tts_game_type": "galgame",
+        "tts_timeout": 8.0,
+    }
+    task = asyncio.ensure_future(
+        narrator_module._narrator_direct_tts_speak(conf, "Тестовая реплика")
+    )
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    cancel_logs = [msg for channel, msg in logged if channel == "TTS"]
+    assert any("отменён" in msg for msg in cancel_logs)
+
+
+@pytest.mark.asyncio
+async def test_direct_tts_survives_worker_cancellation(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """ТЗ 01.12 (B): новый кадр OCR отменяет flush-воркер, но уже идущий
+    HTTP-вызов TTS доигрывает (shield), а субтитры доставляет независимая
+    задача (done-callback), — пуш не теряется."""
+    from market_plugins.galgame_plugin import agent_narrator as narrator_module
+    from tests.support.agent_full_flow import _FakeLLMGateway
+
+    tts_finished = asyncio.Event()
+
+    async def slow_speak(conf, line):
+        await asyncio.sleep(0.05)
+        tts_finished.set()
+        return True, {"tts_ms": 12.3}
+
+    monkeypatch.setattr(narrator_module, "_narrator_direct_tts_speak", slow_speak)
+    agent, _plugin = _narrator_agent(
+        tmp_path,
+        gateway=_FakeLLMGateway(),
+    )
+    agent._context_config = _gates_off_config(tts_output_pipeline="direct")  # type: ignore
+    pushed: list[dict] = []
+
+    async def fake_push(shared, **kwargs):
+        pushed.append(kwargs)
+        return True
+
+    agent._push_agent_message = fake_push  # type: ignore
+    shared = {"mode": "narrator", "push_notifications": True}
+
+    worker = asyncio.ensure_future(
+        agent._narrate_lines_core(
+            shared, _narrator_lines(), scene_id="s1", route_id="r1"
+        )
+    )
+    await asyncio.sleep(0.005)  # воркер уже ждёт shielded TTS
+    worker.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await worker
+
+    # TTS-задача не была отменена воркером: она доиграла.
+    await asyncio.wait_for(tts_finished.wait(), timeout=1.0)
+    # Done-callback доставил субтитры независимо от отменённого воркера.
+    for _ in range(50):
+        if pushed:
+            break
+        await asyncio.sleep(0.01)
+    assert len(pushed) == 1
+    assert pushed[0]["kind"] == "narration"
+    assert pushed[0]["metadata"]["tts_status"] == "sent"
+
+
+@pytest.mark.asyncio
+async def test_companion_fatigue_sets_suppressed_flag(tmp_path: Path) -> None:
+    """ТЗ 01.12 (C): при усталости компаньона выставляется флаг подавления —
+    _run_scene_capsule_task переведёт scene_delta в read."""
+    agent = _dwell_agent(
+        tmp_path,
+        narrator_dwell_min_seconds=0.0,
+        narrator_attention_gate_enabled=True,
+    )
+    agent._streak_fatigue = 2
+    shared = {"mode": "companion", "push_notifications": True}
+
+    await agent._maybe_narrate_lines(
+        shared, _narrator_lines(), scene_id="s1", route_id="r1"
+    )
+
+    assert agent._streak_fatigue == 1
+    assert agent._narrator_attention_decision_suppressed is True
+
+
+@pytest.mark.asyncio
+async def test_scene_delta_read_mode_when_attention_suppressed(
+    tmp_path: Path,
+) -> None:
+    """ТЗ 01.12 (C): suppressed-флаг + режим компаньона → scene_delta уходит
+    с ai_behavior="read" (чат хоста не провоцируется respond-ом)."""
+    agent, _plugin = _narrator_agent(tmp_path)
+    pushed: list[dict] = []
+
+    async def fake_push(shared, **kwargs):
+        pushed.append(kwargs)
+        return True
+
+    agent._push_agent_message = fake_push  # type: ignore
+    # ТЗ 01.12 (C): флаг выставлен гейтом усталости на предыдущем входе
+    # (_narrate_lines_core дропнул реплику). Здесь гейты выключены и
+    # наррация прошла бы штатно, поэтому нарратор замокан — проверяем
+    # именно ветку suppressed в _run_scene_capsule_task.
+    agent._narrator_attention_decision_suppressed = True
+    agent._streak_fatigue = 3
+
+    async def fake_narrate(*args, **kwargs):
+        return None
+
+    agent._maybe_narrate_lines = fake_narrate  # type: ignore
+    shared = {"mode": "companion", "push_notifications": True}
+
+    # freshness_check требует order == _scene_summary_latest_observed_order,
+    # observation_epoch и совпадения scene/route: имитируем штатный путь
+    # планировщика (наблюдение под заказом 1).
+    agent._scene_summary_schedule_order_counter = 1
+    agent._scene_summary_latest_observed_order = 1
+    agent._observed_scene_id = "scene-a"
+    agent._observed_route_id = "route-a"
+
+    result = await agent._run_scene_capsule_task(
+        lifecycle_generation=agent._start_generation,
+        capsule_generation=agent._scene_capsule_generation,
+        order=1,
+        observation_epoch=agent._scene_capsule_observation_epoch,
+        shared=shared,
+        session_id="sess-a",
+        scene_id="scene-a",
+        route_id="route-a",
+        boundary_key="sess-a|scene-a",
+        data_source="bridge_sdk",
+        source_identity="src-1",
+        content="Галгейм: живое обновление сюжета:\n- Юки: Привет!",
+        event_keys=("k1",),
+        stable_tail=("Привет!",),
+        choice_group_tail=(),
+        target_line_count=1,
+        target_choice_count=0,
+        new_stable_lines=[{"speaker": "Юки", "text": "Привет!"}],
+    )
+
+    assert result is True
+    assert len(pushed) == 1
+    assert pushed[0]["ai_behavior"] == "read"

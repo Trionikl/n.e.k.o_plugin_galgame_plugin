@@ -1424,6 +1424,8 @@
   "ui.pipeline.status.speak_failed": "音声失敗 ⚠️",
   "ui.pipeline.status.delivered": "セリフを配信しました ✓",
   "ui.pipeline.status.working": "処理中……",
+  "ui.pipeline.status.tts_active": "🔊 ナレーター：音声出力中…",
+  "ui.pipeline.status.fatigue": "⏸ コンパニオン休憩中（疲労 {n}）",
   "ui.flash.dwell_saved": "待機時間を保存しました：{n}秒",
   "ui.flash.dwell_invalid": "待機時間は1〜120秒の数値で入力してください",
   "ui.flash.sound_check_queued": "テストフレーズをTTSキューに追加しました"

@@ -986,6 +986,8 @@
   "ui.pipeline.status.speak_failed": "speech failed ⚠️",
   "ui.pipeline.status.delivered": "line delivered ✓",
   "ui.pipeline.status.working": "processing…",
+  "ui.pipeline.status.tts_active": "🔊 Narrator: speaking…",
+  "ui.pipeline.status.fatigue": "⏸ Companion resting (fatigue {n})",
   "ui.flash.playback_set": "Mode: {playback}",
   "ui.ocr.winocr_lang_hint_modern": "RU by default — reads Cyrillic and Latin names correctly. AUTO may switch to EN and start transliterating Cyrillic.",
   "ui.ocr.engine.label": "OCR Engine",

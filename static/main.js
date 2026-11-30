@@ -6997,8 +6997,7 @@ function renderPipelineMonitorModern(values) {
     const detail = String(cp.detail || '').trim();
     let text;
     let state = 'idle';
-    if (cp.paused) {
-      state = 'paused';
+    if (cp.paused) {      state = 'paused';
       // ТЗ 28.11 UI3: различаем виды паузы по pause_kind.
       // ТЗ 29.11: ручной считается ТОЛЬКО явная пауза пользователя
       // ('user'/'paused_by_user'); read_only, screen_safety и
@@ -7042,6 +7041,16 @@ function renderPipelineMonitorModern(values) {
     } else {
       state = 'busy';
       text = uiT('ui.pipeline.status.working', 'обработка…');
+    }
+    // ТЗ 01.12 (D): живой статус поверх шага конвейера — активная озвучка
+    // диктора, пауза усталости спутницы и накопление буфера видны всегда,
+    // а не только когда step совпал с ожидаемым.
+    if (!cp.paused && values.narratorTtsActive && ttsStatus !== 'sent' && ttsStatus !== 'failed') {
+      state = 'busy';
+      text = uiT('ui.pipeline.status.tts_active', '🔊 Диктор: озвучивание…');
+    } else if (!cp.paused && values.narratorAttentionSuppressed) {
+      state = 'idle';
+      text = uiTf('ui.pipeline.status.fatigue', '⏸ Спутница отдыхает (усталость {n})', { n: Number(values.narratorFatigue) || 0 });
     }
     pipeStatus.dataset.state = state;
     pipeStatus.textContent = text;
@@ -7234,6 +7243,10 @@ function renderPipelineMonitor() {
     narratorDwell: Number(status.narrator_dwell_min_seconds ?? NaN),
     narratorRespondInterval: Number(status.narrator_respond_min_interval_seconds ?? NaN),
     narratorAttentionGate: Boolean(status.narrator_attention_gate_enabled),
+    // ТЗ 01.12 (D): живой статус пайплайна для плашки.
+    narratorTtsActive: Boolean(status.narrator_tts_active),
+    narratorFatigue: Number(status.narrator_fatigue ?? 0) || 0,
+    narratorAttentionSuppressed: Boolean(status.narrator_attention_suppressed),
   });
 }
 

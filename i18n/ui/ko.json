@@ -1424,6 +1424,8 @@
   "ui.pipeline.status.speak_failed": "음성 실패 ⚠️",
   "ui.pipeline.status.delivered": "대사 전달 완료 ✓",
   "ui.pipeline.status.working": "처리 중……",
+  "ui.pipeline.status.tts_active": "🔊 내레이터: 음성 출력 중…",
+  "ui.pipeline.status.fatigue": "⏸ 컴패니언 휴식 중 (피로 {n})",
   "ui.flash.dwell_saved": "대기 시간 저장됨: {n}초",
   "ui.flash.dwell_invalid": "대기 시간은 1~120초 사이의 숫자여야 합니다",
   "ui.flash.sound_check_queued": "테스트 문구가 TTS 대기열에 추가되었습니다"

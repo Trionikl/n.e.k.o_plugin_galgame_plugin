@@ -397,6 +397,27 @@ class AgentDialogueBufferMixin:
                     delay = 0.0
                 if delay <= 0.0:
                     break
+                # ТЗ 01.12 (A2): таймер ожидания флаша виден в логе —
+                # жизненный цикл реплики «Буферизовано -> Стабильно»
+                # читается без гаданий.
+                self._dialogue_buffer_trace(
+                    "flush_wait",
+                    boundary_key=boundary_key,
+                    generation=generation,
+                    remaining_s=round(delay, 2),
+                    mode=mode,
+                    buffered_lines=sum(
+                        1
+                        for item in (state.get("items") or {}).values()
+                        if item.get("kind") == "line"
+                    ),
+                    buffered_choices=sum(
+                        1
+                        for item in (state.get("items") or {}).values()
+                        if item.get("kind") == "choice"
+                    ),
+                    max_lines=int(self._DIALOGUE_BUFFER_MAX_LINES),
+                )
                 await asyncio.sleep(delay)
                 # После сна пересчитываем: могла прийти новая строка.
                 state = self._dialogue_buffer_state(boundary_key)
@@ -410,6 +431,29 @@ class AgentDialogueBufferMixin:
                 break
             await self._dialogue_buffer_flush(boundary_key, generation)
         except asyncio.CancelledError:
+            # ТЗ 01.12 (A1): отмена перестаёт быть молчаливой. Раньше новый
+            # кадр OCR глушил выполняющийся флаш (включая HTTP-запрос TTS
+            # внутри narrate) без единого следа в логе — «TTS-запрос» без
+            # «TTS-ответ». Теперь обрыв фиксируется с причиной и контекстом.
+            try:
+                state_snapshot = self._dialogue_buffer_state(boundary_key)
+                _trace_log_write(
+                    "BUFFER",
+                    "Флаш буфера отменён внешней задачей (CancelledError): "
+                    "поступил новый кадр/пачка, воркер перезапускается",
+                    {
+                        "boundary_key": str(boundary_key)[:64],
+                        "generation": generation,
+                        "buffered_items": len(
+                            (state_snapshot or {}).get("items") or {}
+                        ),
+                        "attempts": int(
+                            (state_snapshot or {}).get("attempts") or 0
+                        ),
+                    },
+                )
+            except Exception:
+                pass
             raise
         except Exception:
             self._dialogue_buffer_trace(
@@ -505,10 +549,18 @@ class AgentDialogueBufferMixin:
                 )
 
             trigger = "periodic" if self._dialogue_buffer_mode(state) == "periodic" else "attention"
-            if len(lines) >= int(self._DIALOGUE_BUFFER_MAX_LINES):
+            # ТЗ 01.12 (C2): честная пауза «Внимания». Эвристика препинания
+            # (вопрос/восклицание на последней строке) больше не мгновенно
+            # триггерит флаш на каждой строке со знаком — она применяется
+            # только к СОБРАННОЙ пачке на границе flush (для метки trigger),
+            # но НЕ сокращает паузу ожидания. Пауза задаётся
+            # _DIALOGUE_BUFFER_ATTENTION_PAUSE_SECONDS (3 с тишины) и
+            # max_lines-переполнением; смена спикера и выбор игрока
+            # сохраняют сокращённую паузу как реальные диалоговые события.
+            if trigger in {"periodic", "heuristic"}:
+                trigger = "attention"
+            elif len(lines) >= int(self._DIALOGUE_BUFFER_MAX_LINES):
                 trigger = "max_lines"
-            elif self._dialogue_buffer_line_heuristic(lines[-1] if lines else None):
-                trigger = "heuristic"
             elif self._dialogue_buffer_speaker_changed(state):
                 trigger = "speaker_change"
             elif self._dialogue_buffer_has_selected_choice(state):

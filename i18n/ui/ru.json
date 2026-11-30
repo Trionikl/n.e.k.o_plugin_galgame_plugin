@@ -986,6 +986,8 @@
   "ui.pipeline.status.speak_failed": "сбой озвучки ⚠️",
   "ui.pipeline.status.delivered": "реплика доставлена ✓",
   "ui.pipeline.status.working": "обработка…",
+  "ui.pipeline.status.tts_active": "🔊 Диктор: озвучивание…",
+  "ui.pipeline.status.fatigue": "⏸ Спутница отдыхает (усталость {n})",
   "ui.flash.playback_set": "Режим: {playback}",
   "ui.ocr.winocr_lang_hint_modern": "По умолчанию RU — корректно читает кириллицу и латинские имена. AUTO может уйти на EN и начать транслитерировать кириллицу.",
   "ui.ocr.engine.label": "OCR-движок",

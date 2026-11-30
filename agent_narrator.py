@@ -121,6 +121,22 @@ async def _narrator_direct_tts_speak(conf: dict[str, Any], line: str) -> tuple[b
             {"url": url, "tts_ms": tts_ms, "response": response.text[:200]},
         )
         return False, f"HTTP {response.status_code}: {response.text[:160]}"
+    except asyncio.CancelledError:
+        # ТЗ 01.12: отмена перестаёт быть молчаливой. Раньше CancelledError
+        # (унаследован от BaseException, except Exception его НЕ ловит)
+        # глухо убивал HTTP-запрос при отмене flush-задачи буфера новым
+        # кадром OCR — в логе оставался только «TTS-запрос», без ответа.
+        _trace_log_write(
+            "TTS",
+            "Прямой запрос TTS отменён внешней задачей (CancelledError) "
+            "на этапе HTTP-ожидания",
+            {
+                "url": url,
+                "line": _narrator_bounded_text(line, 160),
+                "line_chars": len(str(line or "")),
+            },
+        )
+        raise
     except Exception as exc:  # noqa: BLE001 — сетевые сбои не фатальны
         _trace_log_write(
             "NET",
@@ -159,6 +175,85 @@ class GalgameNarratorMixin:
         if not hasattr(self, "_narrator_recent_hashes"):
             self._narrator_recent_hashes = deque(maxlen=256)
         return self._narrator_recent_hashes
+
+    def _narrator_finish_detached_tts(
+        self,
+        task: "asyncio.Task[tuple[bool, Any]]",
+        *,
+        shared: dict[str, Any],
+        scene_id: str,
+        route_id: str,
+        content: str,
+        quiet: bool,
+        pipeline: str,
+        line_id: str,
+    ) -> None:
+        """ТЗ 01.12: завершить отсоединённую TTS-задачу и запушить субтитры.
+
+        Воркер буфера мог быть отменён новым кадром OCR прямо во время
+        HTTP-ожидания. Ссылка на задачу сохраняется в
+        ``_narrator_tts_inflight_task``: этот done-callback достаёт результат
+        (или исключение), завершает пайплайн-метку и доставляет пуш
+        субтитров независимо от отменённого воркера. Ошибка TTS не
+        фатальна — субтитры уходят со статусом failed.
+        """
+
+        def _on_done(done_task: "asyncio.Task[tuple[bool, Any]]") -> None:
+            try:
+                ok, detail = done_task.result()
+            except asyncio.CancelledError:
+                self._narrator_trace(
+                    "[direct_tts] detached task cancelled (speech aborted)"
+                )
+                self._pipeline_mark(
+                    "speak", line_id=line_id, outcome="tts_cancelled"
+                )
+                return
+            except Exception as exc:  # noqa: BLE001 — деталь для метаданных
+                ok, detail = False, f"{type(exc).__name__}: {exc}"
+            metadata = {
+                "context_type": "galgame_narration",
+                "tts_pipeline": pipeline,
+                "narration_quiet": quiet,
+                "llm_ms": 0.0,
+                "tts_status": "sent" if ok else "failed",
+                "tts_detail": str(detail or "")[:200],
+            }
+            self._pipeline_mark(
+                "speak", line_id=line_id, outcome="tts_ok" if ok else "tts_failed"
+            )
+            raw_tts_ms = (
+                detail.get("tts_ms") if isinstance(detail, dict) else None
+            )
+            if (
+                isinstance(raw_tts_ms, (int, float))
+                and not isinstance(raw_tts_ms, bool)
+                and raw_tts_ms >= 0
+            ):
+                metadata["tts_ms"] = round(float(raw_tts_ms), 1)
+            self._narrator_trace(
+                f"[direct_tts][detached] {'OK' if ok else 'FAIL'} {detail}"
+            )
+            try:
+                push_task = asyncio.ensure_future(
+                    self._push_agent_message(
+                        shared,
+                        kind="narration",
+                        content=content,
+                        scene_id=scene_id,
+                        route_id=route_id,
+                        priority=7,
+                        metadata=metadata,
+                    )
+                )
+                self._narrator_tts_subtitles_task = push_task
+            except Exception as push_exc:  # noqa: BLE001
+                self._narrator_trace(
+                    f"detached subtitles push failed: "
+                    f"{type(push_exc).__name__}: {push_exc}"
+                )
+
+        task.add_done_callback(_on_done)
 
     def _narrator_config(self) -> dict[str, Any]:
         # Агента конструируют с `config=<flat GalgameConfig>`, который хранится в
@@ -500,14 +595,30 @@ class GalgameNarratorMixin:
         # (IGNORE получает бонус +5% на каждые 30 с интервала, потолок
         # +15% при 120 c+). DEEP-диапазон остаётся 25%.
         glance = False
+        # ТЗ 01.12 (C): признак «диктор молчит по гейту» для
+        # _run_scene_capsule_task — подавляет respond-пуш scene_delta.
+        attention_suppressed = False
         if bool(conf.get("attention_gate_enabled", False)) and not narrator_direct_mode:
             fatigue = int(getattr(self, "_streak_fatigue", 0) or 0)
             if fatigue > 0:
                 self._streak_fatigue = fatigue - 1
+                attention_suppressed = True
+                self._narrator_attention_decision = ""
                 self._narrator_trace(
                     f"dropped: attention_fatigue streak_left={fatigue - 1} "
                     f"lines={len(lines)}"
                 )
+                try:
+                    _trace_log_write(
+                        "COMPANION",
+                        f"Пропуск реакции: активна усталость "
+                        f"(streak_left={fatigue - 1}), чат хоста не "
+                        f"провоцируется",
+                        {"streak_left": fatigue - 1, "lines": len(lines)},
+                    )
+                except Exception:
+                    pass
+                self._narrator_attention_decision_suppressed = True
                 return
             ignore_bonus = 0.0
             if min_respond_interval >= 120.0:
@@ -530,17 +641,38 @@ class GalgameNarratorMixin:
             else:
                 # IGNORE / SILENCE (~40%+): LLM не вызывается вовсе.
                 self._streak_fatigue = _narrator_random.randint(2, 3)
+                attention_suppressed = True
+                self._narrator_attention_decision = ""
                 self._narrator_trace(
                     f"dropped: attention_ignore fatigue_next={self._streak_fatigue} "
                     f"ignore_bonus={ignore_bonus:g} "
                     f"lines={len(lines)}"
                 )
+                try:
+                    _trace_log_write(
+                        "COMPANION",
+                        f"Пропуск реакции: кубик внимания выбрал IGNORE "
+                        f"(fatigue_next={self._streak_fatigue}), чат хоста "
+                        f"не провоцируется",
+                        {
+                            "fatigue_next": self._streak_fatigue,
+                            "ignore_bonus": ignore_bonus,
+                            "lines": len(lines),
+                        },
+                    )
+                except Exception:
+                    pass
+                self._narrator_attention_decision_suppressed = True
                 return
             self._narrator_attention_decision = attention_decision
             self._narrator_trace(
                 f"attention_gate: {attention_decision} "
                 f"fatigue_next={self._streak_fatigue} lines={len(lines)}"
             )
+        # ТЗ 01.12 (C): реплика прошла гейт (или гейта нет) — снимаем флаг
+        # подавления, scene_delta доставляется штатно (respond для
+        # компаньона).
+        self._narrator_attention_decision_suppressed = False
         max_chars = conf.get("max_chars", 240)
         drop_after = conf.get("drop_after", 12.0)
         max_lines = conf.get("max_lines", 3)
@@ -658,7 +790,41 @@ class GalgameNarratorMixin:
                     },
                 )
                 try:
-                    ok, detail = await speak_fn(self._narrator_config(), clean)
+                    # ТЗ 01.12: прямой TTS НЕ привязан к отменяемому воркеру
+                    # буфера (flush_task). _dialogue_buffer_schedule_flush
+                    # отменяет старую flush-задачу при каждом новом кадре
+                    # OCR — без shield CancelledError молча обрывал
+                    # HTTP-запрос озвучки. asyncio.shield изолирует
+                    # HTTP-вызов: отмена воркера его не достаёт, звук
+                    # доигрывает.
+                    tts_task = asyncio.ensure_future(
+                        speak_fn(self._narrator_config(), clean)
+                    )
+                    self._narrator_tts_inflight_task = tts_task
+                    try:
+                        ok, detail = await asyncio.shield(tts_task)
+                    except asyncio.CancelledError:
+                        # Воркера отменили, но TTS-задача продолжает жить.
+                        # Субтитры и финальную метку конвейера доставит
+                        # done-callback независимой задачи (_narrator_...
+                        # _finish_detached_tts), чтобы реплика не потерялась.
+                        self._narrator_finish_detached_tts(
+                            tts_task,
+                            shared=shared,
+                            scene_id=scene_id,
+                            route_id=route_id,
+                            content=clean,
+                            quiet=quiet,
+                            pipeline=str(pipeline),
+                            line_id=hashlib.sha256(
+                                clean.encode("utf-8")
+                            ).hexdigest()[:16],
+                        )
+                        self._narrator_trace(
+                            "direct pipeline worker cancelled during TTS "
+                            "(speech continues detached)"
+                        )
+                        raise
                 except Exception as exc:  # noqa: BLE001 — не роняем пуш
                     ok, detail = False, f"{type(exc).__name__}: {exc}"
                 metadata["tts_status"] = "sent" if ok else "failed"
@@ -674,6 +840,10 @@ class GalgameNarratorMixin:
                 self._narrator_trace(
                     f"[direct_tts] {'OK' if ok else 'FAIL'} {detail}"
                 )
+            else:
+                # ТЗ 01.12: quiet-режим TTS не вызывает — незавершённой
+                # задачи нет, ссылку очищаем.
+                self._narrator_tts_inflight_task = None
             await self._push_agent_message(
                 shared,
                 kind="narration",

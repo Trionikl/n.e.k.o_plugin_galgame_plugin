@@ -3458,6 +3458,29 @@ class GalgamePlugin(
                         False,
                     )
                 )
+                # ТЗ 01.12 (D): живой статус пайплайна — усталость компаньона
+                # и активная озвучка диктора для статусной плашки.
+                agent_ref = getattr(self, "_game_agent", None)
+                if agent_ref is not None:
+                    payload["narrator_fatigue"] = int(
+                        getattr(agent_ref, "_streak_fatigue", 0) or 0
+                    )
+                    inflight = getattr(agent_ref, "_narrator_tts_inflight_task", None)
+                    payload["narrator_tts_active"] = bool(
+                        inflight is not None and not inflight.done()
+                    )
+                    suppressed = bool(
+                        getattr(
+                            agent_ref,
+                            "_narrator_attention_decision_suppressed",
+                            False,
+                        )
+                    )
+                    payload["narrator_attention_suppressed"] = suppressed
+                else:
+                    payload["narrator_fatigue"] = 0
+                    payload["narrator_tts_active"] = False
+                    payload["narrator_attention_suppressed"] = False
             except Exception as exc:
                 _log_plugin_noncritical(
                     self.logger,

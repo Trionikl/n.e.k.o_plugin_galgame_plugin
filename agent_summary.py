@@ -2497,6 +2497,42 @@ class AgentSummaryMixin:
                 "visibility": ["chat"],
                 "parts": [{"type": "text", "text": content}],
             }
+        else:
+            # ТЗ 01.12 (C): синхронизация гейта усталости компаньона с
+            # отправкой scene_delta. Если диктор решил молчать (усталость
+            # attention_fatigue или кубик IGNORE), нельзя провоцировать
+            # ассистента хоста respond-событием сюжета — иначе спутница
+            # отвечает на каждую реплику без пауз, гейт теряет смысл.
+            # Пассивный read-пуш сохраняет сюжетную память агента.
+            narrator_mode = capsule_mode in {"", "companion", "choice_advisor"}
+            gate_active = bool(
+                getattr(self, "_narrator_attention_decision_suppressed", False)
+            )
+            if narrator_mode and gate_active:
+                decision = str(
+                    getattr(self, "_narrator_attention_decision", "") or ""
+                )
+                fatigue_now = int(getattr(self, "_streak_fatigue", 0) or 0)
+                try:
+                    _trace_log_write(
+                        "COMPANION",
+                        f"Пропуск реакции: активна усталость "
+                        f"(streak_left={fatigue_now}), чат хоста не "
+                        f"провоцируется — scene_delta пойдёт как read",
+                        {
+                            "attention_decision": decision or "fatigue",
+                            "streak_left": fatigue_now,
+                            "scene_id": scene_id,
+                            "route_id": route_id,
+                        },
+                    )
+                except Exception:
+                    pass
+                scene_push_kwargs = {
+                    "ai_behavior": "read",
+                    "visibility": ["chat"],
+                    "parts": [{"type": "text", "text": content}],
+                }
         # R8 (ТЗ 27.11.2026): один вход — максимум один выход. Идентичный
         # контент не гонится по конвейеру повторно (в логе 27.11 одна и та же
         # «замороженная» строка доставлялась 21 раз с интервалом 15–30 с).
