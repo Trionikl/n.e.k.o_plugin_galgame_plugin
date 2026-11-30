@@ -3491,29 +3491,47 @@ class GalgamePlugin(
           ocr_reader_runtime.target_is_foreground, обновляется каждый OCR-тик).
         """
         pause_kind = str(pause_kind or "").strip().lower()
-        runtime = (
-            payload.get("ocr_reader_runtime")
-            if isinstance(payload, dict)
-            else None
+        # ТЗ 30.11: пульт выключен (режим silent / захват остановлен) — конвейер
+        # сопровождения не работает, плашку паузы не показываем. Иначе в
+        # off-режиме застывший read_only/фокус-статус из последнего тика агента
+        # зависает на баннере «режим компаньона (окно не в фокусе)» навсегда:
+        # захват остановлен, живой target_is_foreground не обновляется и остаётся
+        # False, поэтому effective_paused=True каждый опрос UI.
+        payload_mode = str(
+            (payload.get("mode") if isinstance(payload, dict) else "") or ""
+        ).strip().lower()
+        capture_enabled = (
+            payload.get("capture_enabled") if isinstance(payload, dict) else None
         )
-        target_fg = True
-        if isinstance(runtime, dict):
-            raw_fg = runtime.get(
-                "input_target_foreground",
-                runtime.get("target_is_foreground", True),
-            )
-            try:
-                target_fg = bool(raw_fg)
-            except Exception:
-                target_fg = True
-        if pause_kind in {"user", "screen_safety", "paused_by_user"}:
-            # Ручная пауза / пауза безопасности — видимая всегда.
-            effective_paused = True
-        elif pause_kind in {"", "none"}:
+        companion_off = payload_mode == "silent" or capture_enabled is False
+        if companion_off:
             effective_paused = False
+            pause_kind = ""
         else:
-            # Фокус-паузы и прочие виды: только при реальном отсутствии фокуса.
-            effective_paused = not target_fg
+            runtime = (
+                payload.get("ocr_reader_runtime")
+                if isinstance(payload, dict)
+                else None
+            )
+            target_fg = True
+            if isinstance(runtime, dict):
+                raw_fg = runtime.get(
+                    "input_target_foreground",
+                    runtime.get("target_is_foreground", True),
+                )
+                try:
+                    target_fg = bool(raw_fg)
+                except Exception:
+                    target_fg = True
+            if pause_kind in {"user", "screen_safety", "paused_by_user"}:
+                # Ручная пауза / пауза безопасности — видимая всегда.
+                effective_paused = True
+            elif pause_kind in {"", "none"}:
+                effective_paused = False
+            else:
+                # Фокус-паузы и прочие виды: только при реальном отсутствии
+                # фокуса.
+                effective_paused = not target_fg
         snapshot: dict[str, Any] = {
             "step": "",
             "line_id": "",

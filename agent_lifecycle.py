@@ -152,6 +152,14 @@ class AgentLifecycleMixin:
         self._scene_capsule_generation = 0
         self._scene_capsule_observation_epoch = 0
         self._scene_capsule_input_marker = ""
+        # ТЗ 30.11: текущий scope (сцена/маршрут) планировщика капсул и
+        # одноразовый флаг рестарта потока (детектится в
+        # _build_scene_capsule_input_marker). Нужны, чтобы
+        # scene_capsule_input_changed сбрасывал буфер только на настоящих
+        # границах (сцена/save/рестарт), а не на каждой новой строке.
+        self._scene_capsule_scope_scene_id = ""
+        self._scene_capsule_scope_route_id = ""
+        self._scene_capsule_stream_restarted = False
         self._scene_capsule_event_versions: dict[str, int] = {}
         self._scene_capsule_retired_event_versions: dict[str, int] = {}
         self._scene_capsule_marker_event_state: dict[str, dict[str, Any]] = {}
@@ -659,8 +667,16 @@ class AgentLifecycleMixin:
         *,
         reason: str,
         retire: bool,
+        drop_buffer: bool = True,
     ) -> None:
-        self._dialogue_buffer_drop_all(reason=reason)
+        # ТЗ 30.11: отмена устаревших in-flight капсул отделена от принудительного
+        # дропа накопленного буфера реплик. Границы сцены/сессии/save (по умолчанию
+        # drop_buffer=True) сбрасывают буфер целиком; смена «ввода» внутри той же
+        # сцены (новая стабильная реплика, scene_capsule_input_changed) отменяет
+        # только висящие задачи и ретирует их ключи, а накопленные строки
+        # сохраняются и добираются на следующем flush.
+        if drop_buffer:
+            self._dialogue_buffer_drop_all(reason=reason)
         tasks = list(self._scene_capsule_tasks)
         pending = [task for task in tasks if not task.done()]
         pending_set = set(pending)

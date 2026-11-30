@@ -471,6 +471,17 @@ class AgentSummaryMixin:
             except (TypeError, ValueError):
                 seq = 0
             stability = str(payload_obj.get("stability") or "").strip().lower()
+            # ТЗ 30.11: развивающийся текст игры (эффект печатной машинки)
+            # не должен инвалидировать капсулу. line_observed всегда tentative
+            # (emit_line_observed), line_changed — стабильная строка
+            # (emit_line). В маркер попадают только стабильные строки и события
+            # выбора: tentative-кандидаты растущей реплики не двигают
+            # observation_epoch и не сбрасывают накопленный буфер реплик.
+            if event_type in {"line_observed", "line_changed"} and stability not in {
+                "stable",
+                "confirmed",
+            }:
+                continue
             if event_type in {"line_observed", "line_changed"}:
                 semantic_payload: dict[str, Any] = {
                     "speaker": str(payload_obj.get("speaker") or ""),
@@ -553,7 +564,13 @@ class AgentSummaryMixin:
             ),
             default=0,
         )
-        if stream_last_seq > 0 and previous_stream_high_water > stream_last_seq:
+        # ТЗ 30.11: рестарт потока (seq прыгнул вниз, например 100 -> 1) —
+        # настоящая граница наблюдения, где накопленный буфер обязан сбрасываться.
+        # Флаг подхватывает _maybe_schedule_scene_capsule для решения drop_buffer.
+        self._scene_capsule_stream_restarted = bool(
+            stream_last_seq > 0 and previous_stream_high_water > stream_last_seq
+        )
+        if self._scene_capsule_stream_restarted:
             # Bridge streams may restart at seq=1 without changing session_id.
             # Their old per-type high-water marks must not hide the first new
             # tentative observation, which retires any stale capsule retry.
@@ -2626,15 +2643,40 @@ class AgentSummaryMixin:
                 event_version_state.clear()
             self._scene_capsule_observation_epoch += 1
             self._scene_capsule_input_marker = input_marker
+            # Первый маркер наблюдения фиксирует scope буфера.
+            self._scene_capsule_scope_scene_id = str(scene_id or "")
+            self._scene_capsule_scope_route_id = str(route_id or "")
+            self._scene_capsule_stream_restarted = False
         elif (
             input_marker != previous_input_marker
             or save_boundary_changed
         ):
             self._scene_capsule_observation_epoch += 1
             self._scene_capsule_input_marker = input_marker
+            # ТЗ 30.11: новая стабильная реплика внутри той же сцены — НЕ
+            # граница таймлайна: накопленный буфер сохраняем и добираем на
+            # следующем flush (раньше каждая строка сбрасывала буфер через
+            # scene_capsule_input_changed, и ни рассказчик, ни компаньон не
+            # успевали получить ни одной реплики). Буфер сбрасываем только на
+            # настоящих границах: смена сцены/маршрута, загрузка/откат
+            # сохранения или рестарт потока событий (seq-обрыв).
+            scope_changed = (
+                str(scene_id or "") != str(self._scene_capsule_scope_scene_id or "")
+                or str(route_id or "")
+                != str(self._scene_capsule_scope_route_id or "")
+            )
+            self._scene_capsule_scope_scene_id = str(scene_id or "")
+            self._scene_capsule_scope_route_id = str(route_id or "")
+            stream_restarted = bool(
+                getattr(self, "_scene_capsule_stream_restarted", False)
+            )
+            self._scene_capsule_stream_restarted = False
             self._cancel_scene_capsule_tasks(
                 reason="scene_capsule_input_changed",
                 retire=True,
+                drop_buffer=bool(
+                    scope_changed or save_boundary_changed or stream_restarted
+                ),
             )
         if save_boundary_changed:
             event_version_state.clear()
