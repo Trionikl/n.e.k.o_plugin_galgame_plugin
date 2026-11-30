@@ -605,7 +605,23 @@ class AgentLifecycleMixin:
         self._planning_choice_signature = ()
         self._planning_started_at = 0.0
         self._starting_actuation = False
-        self._dialogue_buffer_drop_all(reason="loop_bound_state_clear")
+        # Смена event loop (опрос статуса из UI vs тик таймера) больше НЕ
+        # уничтожает буфер реплик: незавершённые flush-таски старого цикла
+        # отменяются, а накопленные капсулы сохраняются и перепланируются
+        # на текущем цикле. Раньше каждый опрос статуса из UI дропал буфер
+        # (reason=loop_bound_state_clear), и ни одна реплика не успевала
+        # дожить до озвучки/LLM — режимы «Сопровождение» и «Рассказчик»
+        # молчали.
+        buffer_store = self._dialogue_buffer_store()
+        for key in list(buffer_store.keys()):
+            buffer_state = buffer_store.get(key)
+            if buffer_state is None:
+                continue
+            flush_task = buffer_state.get("flush_task")
+            if flush_task is not None and not flush_task.done():
+                self._cancel_foreign_task(flush_task)
+            buffer_state["flush_task"] = None
+            self._dialogue_buffer_schedule_flush(key)
         summary_inflight = getattr(self, "_scene_summary_inflight", None)
         if isinstance(summary_inflight, dict):
             for inflight_task in list(summary_inflight.values()):

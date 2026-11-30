@@ -5815,7 +5815,14 @@ function renderOcrRuntime(status) {
   ]);
 
   // ---- Телеметрия в новом пульте 70/30 (#modernSplitLayout) ----
-  const teleEngineKind = String(fromCapture('backend_kind', 'capture_backend_kind') || captureProfile || '—');
+  // backend_kind должен быть строкой; capture_profile — объект, поэтому
+  // как фолбэк используется только его форматированное представление,
+  // иначе String(dict) даёт «[object Object]» (баг 30.11).
+  const rawBackendKind = fromCapture('backend_kind', 'capture_backend_kind');
+  const teleEngineKind = (typeof rawBackendKind === 'string' ? rawBackendKind.trim() : '')
+    || (captureProfile && typeof captureProfile === 'object'
+      ? (formatCaptureProfile(captureProfile) || '—')
+      : String(captureProfile || '—'));
   // Видимый фолбэк DXcam -> MSS/PyAutoGUI. Селекция остаётся dxcam, движок
   // возвращается автоматически при возврате окна на передний план — поэтому
   // суффикс помечает временное состояние, а не новую настройку.
