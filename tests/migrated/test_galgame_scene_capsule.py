@@ -2455,18 +2455,18 @@ async def test_superseded_reservation_stays_owned_during_new_retry(
     observed_order = agent._scene_summary_latest_observed_order
     await agent.tick(second)
     assert agent._scene_summary_latest_observed_order == observed_order
-    # Накопительный буфер: капсула доставлена при третьей попытке (две первые
-    # отклонены backpressure), буфер уже пуст; повторный тик ничего не добавляет.
+    # ТЗ 30.11: новая реплика внутри той же сцены больше НЕ отменяет
+    # накопленный буфер — обе строки копятся и доставляются ОДНОЙ batch-пачкой
+    # «События/диалог за последние N секунд»: отклонённые single-капсулы
+    # (backpressure) сливаются с пачкой и ни одна реплика не теряется.
+    # Старый контракт отменял первую капсулу, и её реплика терялась
+    # (доставлялась только свежая строка).
     assert len(agent._dialogue_buffer_store()) == 0
-
-    await flush_dialogue_buffer(agent, timeout=2.0)
     assert len(ctx.attempted_contents) == 3
     assert len(ctx.pushed_messages) == 1
-    response_target = str(ctx.pushed_messages[0]["content"]).split(
-        "Объект ответа:", 1
-    )[-1]
-    assert str(second_line["text"]) in response_target
-    assert str(first_line["text"]) not in response_target
+    delivered_content = str(ctx.pushed_messages[0]["content"])
+    assert str(second_line["text"]) in delivered_content
+    assert str(first_line["text"]) in delivered_content
 
 
 @pytest.mark.asyncio
@@ -3767,6 +3767,7 @@ async def test_live_event_versions_are_not_evicted_before_tentative_cancellation
     await asyncio.wait_for(ctx.first_attempted.wait(), timeout=0.5)
 
     assert len(agent._scene_capsule_event_versions) == len(choices)
+    previous_epoch = agent._scene_capsule_observation_epoch
 
     tentative = _event(
         seq=2,
@@ -3794,8 +3795,15 @@ async def test_live_event_versions_are_not_evicted_before_tentative_cancellation
     await agent.tick(updated)
     await asyncio.sleep(0)
 
-    assert len(agent._scene_capsule_retired_event_versions) == len(choices)
+    # ТЗ 30.11: tentative-кандидат больше НЕ инвалидирует капсульный ввод —
+    # он не входит в input-маркер, поэтому эпоха не движется, live-версии
+    # событий не ретируются, а накопленный буфер не дропается (старый контракт
+    # «tentative отменяет всё» убил буфер и молчал в режимах narrator/companion).
+    assert agent._scene_capsule_observation_epoch == previous_epoch
+    assert len(agent._scene_capsule_event_versions) == len(choices)
+    assert len(agent._scene_capsule_retired_event_versions) == 0
     assert agent._scene_capsule_tasks == set()
+    assert len(agent._dialogue_buffer_store()) == 1
     assert ctx.attempts >= 1
 
 
