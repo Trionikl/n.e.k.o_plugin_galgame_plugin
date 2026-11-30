@@ -8,8 +8,8 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
   <title data-i18n="ui.app.title">Помощник Galgame</title>
-  <link rel="stylesheet" href="./style.css?v=20261128-ui2">
-  <link rel="stylesheet" href="./theme_modern.css?v=20261128-ui2">
+  <link rel="stylesheet" href="./style.css?v=20261130-ui1">
+  <link rel="stylesheet" href="./theme_modern.css?v=20261130-ui1">
 </head>
 
 <body>
@@ -949,7 +949,7 @@
                   title="Режим Сопровождение: спутница сама решает, когда ответить репликой. Долгие повествования остаются без голоса — движок молчит, пока LLM не захочет вмешаться."
                   data-i18n-title="ui.tooltip.mode.companion">Сопровождение</button>
                 <button class="m-seg-btn" data-playback="narrator" type="button" data-i18n="ui.mode.narrator"
-                  title="Режим Рассказчик: каждая стабильная реплика озвучивается после паузы (задержка настраивается в Расширенных настройках → Сопровождение). Длинные монологи не теряются."
+                  title="Режим Рассказчик: каждая стабильная реплика озвучивается после паузы (задержка настраивается в Расширенных настройках → Рассказчик). Длинные монологи не теряются."
                   data-i18n-title="ui.tooltip.mode.narrator">Рассказчик</button>
                 <button class="m-seg-btn" data-playback="off" type="button" data-i18n="ui.playback.off"
                   title="Выключить сопровождение: захват и OCR продолжают работать, но голос и реакции спутницы отключаются."
@@ -1012,11 +1012,11 @@
         <section class="m-card m-advanced m-advanced-central" id="mAdvancedSettings" hidden>
           <h4 class="m-card-title" data-i18n="ui.advanced.settings">Расширенные настройки</h4>
           <div class="m-advanced-tabs" id="mAdvancedTabs" role="tablist" aria-label="Разделы расширенных настроек">
-            <button class="m-tab-btn active" data-mtab="ocr" type="button" data-i18n="ui.advanced.tab.ocr">OCR</button>
-            <button class="m-tab-btn" data-mtab="tts" type="button" data-i18n="ui.advanced.tab.tts">Озвучка</button>
-            <button class="m-tab-btn" data-mtab="companion" type="button" data-i18n="ui.advanced.tab.companion">Сопровождение</button>
+            <button class="m-tab-btn active" data-mtab="common" type="button" data-i18n="ui.advanced.tab.common">Общие</button>
+            <button class="m-tab-btn" data-mtab="ocr" type="button" data-i18n="ui.advanced.tab.ocr">OCR</button>
+            <button class="m-tab-btn" data-mtab="narrator" type="button" data-i18n="ui.advanced.tab.narrator">Рассказчик</button>
           </div>
-          <div class="m-advanced-panel" data-mtab-panel="ocr">
+          <div class="m-advanced-panel" data-mtab-panel="ocr" hidden>
           <div class="m-advanced-block">
             <span class="m-advanced-label" data-i18n="ui.ocr.engine.label">OCR Engine</span>
             <div class="m-seg" id="mOcrEngineSwitch" role="radiogroup" aria-label="OCR Engine">
@@ -1084,7 +1084,10 @@
             <small class="field-note" data-i18n="ui.advanced.benchmark.note">Снимает 30 кадров с текущего окна и прогоняет их через WinOCR и RapidOCR (DirectML). Итог: среднее/медиана времени на кадр для каждого движка.</small>
           </div>
           </div><!-- /tab ocr -->
-          <div class="m-advanced-panel" data-mtab-panel="tts" hidden>
+          <!-- ТЗ 30.11: настройки, общие для всех режимов (проверка звука,
+               системный промпт). Блоки narrator-настроек вынесены во
+               вкладку «Рассказчик». -->
+          <div class="m-advanced-panel" data-mtab-panel="common">
             <div class="m-advanced-block">
               <span class="m-advanced-label" data-i18n="ui.advanced.soundcheck.label">Проверка звука</span>
               <div class="m-advanced-actions">
@@ -1097,8 +1100,31 @@
               </div>
               <small class="field-note" data-i18n="ui.advanced.soundcheck.note">Отправляет тестовую фразу в текущий TTS-канал (Через Агента / Напрямую). Режим должен быть отличен от «Выключить».</small>
             </div>
-          </div><!-- /tab tts -->
-          <div class="m-advanced-panel" data-mtab-panel="companion" hidden>
+            <div class="m-advanced-block">
+              <span class="m-advanced-label" data-i18n="ui.settings.prompt.title">Системный промпт спутницы (Режим Agent)</span>
+              <textarea id="mAgentPromptInput" rows="6" readonly spellcheck="false"
+                data-tip="База поведения и стиля речи агента-спутницы. Поле доступно только на чтение; чтобы изменить, нажмите «✏️ Редактировать»."
+                data-tip-on="Изменённый промпт применяется к следующему циклу LLM без перезапуска плагина."
+                data-tip-off="Остаётся заводской уровень; «Сбросить к заводскому» восстанавливает исходный текст."
+                data-i18n-aria-label="ui.settings.prompt.aria"></textarea>
+              <div class="m-advanced-actions">
+                <button id="mAgentPromptEditBtn" class="m-btn" type="button"
+                  data-tip="Перевести поле в режим редактирования. После правки нажмите «Сохранить» или «Отмена»."
+                  data-i18n="ui.settings.prompt.edit">✏️ Редактировать</button>
+                <button id="mAgentPromptSaveBtn" class="m-btn m-btn-primary" type="button" hidden
+                  data-tip="Применить отредактированный системный промпт. Изменения вступают в силу со следующего цикла LLM."
+                  data-i18n="ui.button.save">Сохранить</button>
+                <button id="mAgentPromptCancelBtn" class="m-btn" type="button" hidden
+                  data-tip="Отменить редактирование без сохранения изменений."
+                  data-i18n="ui.button.cancel">Отмена</button>
+                <button id="mAgentPromptResetBtn" class="m-btn" type="button" hidden
+                  data-tip="Вернуть системный промпт к исходной заводской версии."
+                  data-i18n="ui.settings.prompt.reset">Сбросить к заводскому</button>
+              </div>
+              <small class="field-note" data-i18n="ui.settings.prompt.note">Изменения применяются к следующему циклу LLM без перезапуска.</small>
+            </div>
+          </div><!-- /tab common -->
+          <div class="m-advanced-panel" data-mtab-panel="narrator" hidden>
             <div class="m-advanced-block">
               <span class="m-advanced-label" data-i18n="ui.advanced.dwell.label">Озвучивать после N секунд стабильного текста</span>
               <div class="m-advanced-actions">
@@ -1151,30 +1177,7 @@
             </div>
             <small class="field-note">Периодический — ответ раз в N сек (частота в «Частоте ответов агента»). Внимание — вероятностный гейт DEEP/GLANCE/IGNORE с паузой усталости между ответами.</small>
           </div>
-          <div class="m-advanced-block">
-            <span class="m-advanced-label" data-i18n="ui.settings.prompt.title">Системный промпт спутницы (Режим Agent)</span>
-            <textarea id="mAgentPromptInput" rows="6" readonly spellcheck="false"
-              data-tip="База поведения и стиля речи агента-спутницы. Поле доступно только на чтение; чтобы изменить, нажмите «✏️ Редактировать»."
-              data-tip-on="Изменённый промпт применяется к следующему циклу LLM без перезапуска плагина."
-              data-tip-off="Остаётся заводской уровень; «Сбросить к заводскому» восстанавливает исходный текст."
-              data-i18n-aria-label="ui.settings.prompt.aria"></textarea>
-            <div class="m-advanced-actions">
-              <button id="mAgentPromptEditBtn" class="m-btn" type="button"
-                data-tip="Перевести поле в режим редактирования. После правки нажмите «Сохранить» или «Отмена»."
-                data-i18n="ui.settings.prompt.edit">✏️ Редактировать</button>
-              <button id="mAgentPromptSaveBtn" class="m-btn m-btn-primary" type="button" hidden
-                data-tip="Применить отредактированный системный промпт. Изменения вступают в силу со следующего цикла LLM."
-                data-i18n="ui.button.save">Сохранить</button>
-              <button id="mAgentPromptCancelBtn" class="m-btn" type="button" hidden
-                data-tip="Отменить редактирование без сохранения изменений."
-                data-i18n="ui.button.cancel">Отмена</button>
-              <button id="mAgentPromptResetBtn" class="m-btn" type="button" hidden
-                data-tip="Вернуть системный промпт к исходной заводской версии."
-                data-i18n="ui.settings.prompt.reset">Сбросить к заводскому</button>
-            </div>
-            <small class="field-note" data-i18n="ui.settings.prompt.note">Изменения применяются к следующему циклу LLM без перезапуска.</small>
-          </div>
-          </div><!-- /tab companion -->
+          </div><!-- /tab narrator -->
         </section>
 
         <footer class="m-footer">Project N.E.K.O • Galgame Plugin v1.1.0 • Режим быстрого захвата DXcam</footer>
@@ -1239,6 +1242,6 @@
   </div>
 
   <script src="./i18n.js?v=20260509-ui-i18n-storage-locale"></script>
-  <script src="./main.js?v=20261128-ui3"></script>
+  <script src="./main.js?v=20261130-ui1"></script>
 </body>
 </html>

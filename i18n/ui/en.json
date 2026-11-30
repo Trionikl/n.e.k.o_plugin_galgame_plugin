@@ -944,6 +944,8 @@
   "ui.tooltip.tts.direct": "Direct voice: the line is sent to TTS immediately without an LLM reply (faster, but without the character's personality).",
   "ui.tooltip.tts.off": "Disable voice output entirely.",
   "ui.advanced.tab.ocr": "OCR",
+  "ui.advanced.tab.common": "Common",
+  "ui.advanced.tab.narrator": "Narrator",
   "ui.advanced.tab.tts": "Voice",
   "ui.advanced.tab.companion": "Companion",
   "ui.advanced.tab.misc": "Misc",

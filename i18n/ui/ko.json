@@ -1382,6 +1382,8 @@
   "ui.tooltip.tts.direct": "직접 음성: 대사가 LLM 응답 없이 즉시 TTS로 전송됩니다(빠르지만 캐릭터 개성이 없음).",
   "ui.tooltip.tts.off": "음성 출력을 완전히 비활성화합니다.",
   "ui.advanced.tab.ocr": "OCR",
+  "ui.advanced.tab.common": "일반",
+  "ui.advanced.tab.narrator": "내레이터",
   "ui.advanced.tab.tts": "음성",
   "ui.advanced.tab.companion": "동행",
   "ui.advanced.tab.misc": "기타",

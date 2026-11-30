@@ -944,6 +944,8 @@
   "ui.tooltip.tts.direct": "Прямая озвучка: реплика отправляется в TTS сразу, без ответа LLM (быстрее, но без характера персонажа).",
   "ui.tooltip.tts.off": "Полностью отключить озвучку.",
   "ui.advanced.tab.ocr": "OCR",
+  "ui.advanced.tab.common": "Общие",
+  "ui.advanced.tab.narrator": "Рассказчик",
   "ui.advanced.tab.tts": "Озвучка",
   "ui.advanced.tab.companion": "Сопровождение",
   "ui.advanced.tab.misc": "Прочее",

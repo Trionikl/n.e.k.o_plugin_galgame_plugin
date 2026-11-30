@@ -1382,6 +1382,8 @@
   "ui.tooltip.tts.direct": "直接音声：セリフは LLM の返信なしで即座に TTS に送られます（高速ですがキャラクターの個性はありません）。",
   "ui.tooltip.tts.off": "音声出力を完全に無効にします。",
   "ui.advanced.tab.ocr": "OCR",
+  "ui.advanced.tab.common": "共通",
+  "ui.advanced.tab.narrator": "ナレーター",
   "ui.advanced.tab.tts": "音声",
   "ui.advanced.tab.companion": "コンパニオン",
   "ui.advanced.tab.misc": "その他",

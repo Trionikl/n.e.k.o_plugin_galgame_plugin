@@ -76,12 +76,15 @@
 /* ==========================================================================
    Шапка: одна чистая горизонтальная строка
    ========================================================================== */
+/* ТЗ 30.11 (корзина в едином верхнем ряду): перенос строк ронял кнопки
+   шапки (🗑, «Выбрать») на вторую строку. Запрещаем перенос на обоих
+   уровнях; при узком окне сжимаются заголовок и бейджи, кнопки — нет. */
 .m-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   padding: 10px 16px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-page);
@@ -92,6 +95,7 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
+  flex-shrink: 1;
 }
 .m-header-brand .brand-avatar {
   width: 32px;
@@ -105,13 +109,16 @@
   color: var(--text-header);
   line-height: 1.2;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .m-header-controls {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  min-width: 0;
 }
 
 .m-select {
@@ -140,7 +147,11 @@
   padding: 5px 10px;
   font-size: 13px;
   color: var(--text-header);
+  /* ТЗ 30.11: бейджи — первая жертва нехватки ширины: сжимаются
+     и обрезаются троеточием, не роняя кнопки в новую строку. */
   max-width: 320px;
+  min-width: 0;
+  flex-shrink: 1;
   overflow: hidden;
   white-space: nowrap;
 }
@@ -223,6 +234,9 @@
   cursor: pointer;
   transition: border-color 0.15s ease, background 0.15s ease;
   white-space: nowrap;
+  /* ТЗ 30.11: кнопки шапки не сжимаются и не переносятся —
+     при нехватке ширины сжимаются бейджи и заголовок. */
+  flex: none;
 }
 .m-btn:hover {
   background: rgba(88, 166, 255, 0.12);

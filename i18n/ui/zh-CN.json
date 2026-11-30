@@ -1382,6 +1382,8 @@
   "ui.tooltip.tts.direct": "直接配音：台词立即发送到 TTS，无需 LLM 回复（更快，但没有角色个性）。",
   "ui.tooltip.tts.off": "完全禁用语音输出。",
   "ui.advanced.tab.ocr": "OCR",
+  "ui.advanced.tab.common": "通用",
+  "ui.advanced.tab.narrator": "旁白",
   "ui.advanced.tab.tts": "语音",
   "ui.advanced.tab.companion": "陪伴",
   "ui.advanced.tab.misc": "其他",

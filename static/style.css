@@ -325,7 +325,7 @@ h1 {
   display: flex;
   align-items: center;
   gap: 8px;
-  /* ТЗ 28.11 (корзина в едином верхнем ряду): перенос строк ломал макет —
+  /* ТЗ 30.11 (корзина в едином верхнем ряду): перенос строк ломал макет —
      иконка очистки съезжала под селектор пресетов. Запрещаем перенос и
      фиксируем ширину кнопок. */
   flex-wrap: nowrap;
@@ -333,8 +333,6 @@ h1 {
   border-radius: 10px;
   background: rgba(40, 43, 55, 0.6);
   border: 1px solid rgba(40, 43, 55, 0.6);
-  flex-wrap: wrap;
-  justify-content: flex-end;
 }
 
 .trace-toggle {
