@@ -15,6 +15,8 @@ from ._common import (
     _log_plugin_noncritical,
     _normalize_reader_mode,
     _pending_data_source_for_reader_mode,
+    _playback_pipeline_tts_addr,
+    _playback_state_line,
     _trace_log_write,
     json_copy,
     mode_allows_agent_actuation,
@@ -245,41 +247,30 @@ class _GalgameSetModeMixin:
         except Exception:
             pass
 
-        # ТЗ 01.12 (п.5): прозрачность — после смены режима итоговая строка
-        # полного состояния конвейера озвучки.
+        # ТЗ 01.12 (п.5): прозрачность — после смены режима строка полного
+        # состояния конвейера озвучки. ТЗ 01.12 (потерянные строки, п.3):
+        # при вызове через пульт (set_playback_mode) эта строка ПРОМЕЖУТОЧНАЯ
+        # — итоговую пишет galgame_set_playback_mode после всех шагов.
         try:
             _tts_pipeline = str(
                 getattr(self._cfg, "tts_output_pipeline", "agent") or "agent"
             )
             _capture = bool(getattr(self._state, "capture_enabled", False))
-            if _tts_pipeline == "direct":
-                _tts_addr = (
-                    "direct: POST /api/game/"
-                    + str(getattr(self._cfg, "narrator_tts_game_type", "galgame") or "galgame")
-                    + "/speak:"
-                    + str(getattr(self._cfg, "narrator_tts_api_port", "") or "?")
-                )
-            elif _tts_pipeline == "agent":
-                _tts_addr = "agent: LLM-ассистент ядра (proactive)"
-            else:
-                _tts_addr = "off"
-            _attention = (
-                "внимание (вероятностный гейт)"
-                if bool(getattr(self._cfg, "narrator_attention_gate_enabled", False))
-                else "периодический (min_interval="
-                + f"{float(getattr(self._cfg, 'narrator_respond_min_interval_seconds', 0.0) or 0.0):g}с)"
-            )
             _trace_log_write(
                 "UI",
-                "Состояние конвейера после смены режима: "
-                f"mode={mode}, pipeline={_tts_pipeline}, TTS=[{_tts_addr}], "
-                f"capture={_capture}, алгоритм спутницы={_attention}",
+                _playback_state_line(
+                    self,
+                    mode=mode,
+                    pipeline=_tts_pipeline,
+                    capture=_capture,
+                    note="промежуточно",
+                ),
                 {
                     "mode": mode,
                     "tts_pipeline": _tts_pipeline,
-                    "tts_addr": _tts_addr,
+                    "tts_addr": _playback_pipeline_tts_addr(self, _tts_pipeline),
                     "capture_enabled": _capture,
-                    "companion_algo": _attention,
+                    "final": False,
                 },
             )
         except Exception:

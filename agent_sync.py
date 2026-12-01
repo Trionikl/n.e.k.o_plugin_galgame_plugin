@@ -491,6 +491,13 @@ class AgentSyncMixin:
                         "content": str(outbound.get("content") or "")[:120],
                         "kind": str(outbound.get("kind") or ""),
                         "status": "delivered",
+                        # ТЗ 01.12 (потерянные строки, п.2): прозрачность
+                        # канала доставки — v2-поля в трейсе.
+                        "ai_behavior": push_kwargs.get("ai_behavior", ""),
+                        "visibility": push_kwargs.get("visibility", []),
+                        "legacy_message_type": push_kwargs.get(
+                            "message_type", ""
+                        ),
                     },
                 )
             except Exception:
@@ -537,6 +544,12 @@ class AgentSyncMixin:
                         {
                             "text": str(outbound.get("text") or "")[:120],
                             "role": str(outbound.get("role") or ""),
+                            # ТЗ 01.12 (п.2): v2-поля канала доставки.
+                            "ai_behavior": push_kwargs.get("ai_behavior", ""),
+                            "visibility": push_kwargs.get("visibility", []),
+                            "legacy_message_type": push_kwargs.get(
+                                "message_type", ""
+                            ),
                         },
                     )
                 except Exception:

@@ -1004,3 +1004,64 @@ async def test_narrator_mode_forces_direct_pipeline(
     assert len(pushed) == 1
     assert pushed[0]["ai_behavior"] == "blind"
     assert pushed[0]["metadata"]["tts_pipeline"] == "direct"
+
+
+@pytest.mark.asyncio
+async def test_worker_cancellation_does_not_cancel_inflight_tts(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """ТЗ 01.12 (потерянные строки, п.1): TTS-задача полностью отсоединена
+    от воркера — отмена воркера буфера (новый кадр OCR) НЕ отменяет
+    inflight-TTS: HTTP-вызов доигрывает, done-callback доставляет пуш
+    субтитров и финальную метку tts_ok. Строка не теряется."""
+    from market_plugins.galgame_plugin import agent_narrator as narrator_module
+    from tests.support.agent_full_flow import _FakeLLMGateway
+
+    tts_finished = asyncio.Event()
+
+    async def slow_speak(conf, line):
+        await asyncio.sleep(0.05)
+        tts_finished.set()
+        return True, {"tts_ms": 12.3}
+
+    monkeypatch.setattr(narrator_module, "_narrator_direct_tts_speak", slow_speak)
+    agent, _plugin = _narrator_agent(
+        tmp_path,
+        gateway=_FakeLLMGateway(),
+    )
+    agent._context_config = _gates_off_config(tts_output_pipeline="direct")  # type: ignore
+    pushed: list[dict] = []
+
+    async def fake_push(shared, **kwargs):
+        pushed.append(kwargs)
+        return True
+
+    agent._push_agent_message = fake_push  # type: ignore
+    shared = {"mode": "narrator", "push_notifications": True}
+
+    worker = asyncio.ensure_future(
+        agent._narrate_lines_core(
+            shared, _narrator_lines(), scene_id="s1", route_id="r1"
+        )
+    )
+    # Воркер уже создал detached TTS-задачу и ушёл в пуш субтитров.
+    await asyncio.sleep(0.005)
+    inflight = agent._narrator_tts_inflight_task
+    assert inflight is not None and not inflight.done()
+    worker.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await worker
+
+    # Inflight-TTS НЕ отменена вместе с воркером: доигрывает до конца.
+    await asyncio.wait_for(tts_finished.wait(), timeout=1.0)
+    ok, detail = await asyncio.wait_for(inflight, timeout=1.0)
+    assert ok is True
+    # Done-callback detached-задачи доставил пуш субтитров и метку tts_ok.
+    for _ in range(50):
+        if pushed:
+            break
+        await asyncio.sleep(0.01)
+    assert len(pushed) == 1
+    assert pushed[0]["kind"] == "narration"
+    assert pushed[0]["ai_behavior"] == "blind"
+    assert pushed[0]["metadata"]["tts_status"] == "sent"

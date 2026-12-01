@@ -122,10 +122,10 @@ async def _narrator_direct_tts_speak(conf: dict[str, Any], line: str) -> tuple[b
         )
         return False, f"HTTP {response.status_code}: {response.text[:160]}"
     except asyncio.CancelledError:
-        # ТЗ 01.12: отмена перестаёт быть молчаливой. Раньше CancelledError
-        # (унаследован от BaseException, except Exception его НЕ ловит)
-        # глухо убивал HTTP-запрос при отмене flush-задачи буфера новым
-        # кадром OCR — в логе оставался только «TTS-запрос», без ответа.
+        # ТЗ 01.12 (потерянные строки): отмена перестаёт быть молчаливой и
+        # безымянной. Штатно inflight-TTS никто не отменяет (воркер буфера
+        # её больше не ждёт; прерывание звука — interrupt_audio на стороне
+        # ядра). Если CancelledError всё же пришёл — фиксируем в трейсе.
         _trace_log_write(
             "TTS",
             "Прямой запрос TTS отменён внешней задачей (CancelledError) "
@@ -202,8 +202,30 @@ class GalgameNarratorMixin:
             try:
                 ok, detail = done_task.result()
             except asyncio.CancelledError:
+                # ТЗ 01.12 (потерянные строки): отмена detached-задачи
+                # перестаёт быть безымянной — в трейс идёт место отмены
+                # (стек задачи, если он сохранился). Штатно эта задача не
+                # отменяется никем: воркер буфера её больше не ждёт, а
+                # прерывание звука — interrupt_audio на стороне ядра.
+                _cancel_stack = []
+                try:
+                    for frame in done_task.get_stack(limit=6):
+                        code = getattr(frame, "f_code", None)
+                        if code is not None:
+                            _cancel_stack.append(
+                                f"{code.co_filename}:{getattr(frame, 'f_lineno', '?')}"
+                            )
+                        else:
+                            _cancel_stack.append(str(frame))
+                except Exception:
+                    _cancel_stack = []
                 self._narrator_trace(
-                    "[direct_tts] detached task cancelled (speech aborted)"
+                    "[direct_tts] detached task cancelled (speech aborted); "
+                    "кто-то вызвал cancel() на TTS-задаче",
+                    data={
+                        "cancel_stack": _cancel_stack[:6],
+                        "line_id": line_id,
+                    },
                 )
                 self._pipeline_mark(
                     "speak", line_id=line_id, outcome="tts_cancelled"
@@ -834,42 +856,52 @@ class GalgameNarratorMixin:
                         "speak_chars": len(clean),
                     },
                 )
+                # ТЗ 01.12 (потерянные строки): TTS-задача отсоединена от
+                # отмены воркера буфера. Воркер ждёт завершения TTS через
+                # двойную защиту: asyncio.wait при собственной отмене НЕ
+                # отменяет переданные задачи, asyncio.shield не достаёт
+                # отмену воркера до tts_task. Прежняя схема
+                # await asyncio.shield(tts_task) позволяла отмене воркера
+                # (повторные отмены flush-задачи при новом кадре OCR)
+                # добираться до HTTP-вызова — озвучка обрывалась и строка
+                # терялась. Теперь при отмене воркера TTS доигрывает, а
+                # пуш субтитров и финальную метку доставит done-callback
+                # (_narrator_finish_detached_tts). Прерывание звука —
+                # только interrupt_audio на стороне ядра (payload
+                # interrupt_audio, уже в _narrator_direct_tts_speak).
+                tts_task = asyncio.ensure_future(
+                    speak_fn(self._narrator_config(), clean)
+                )
+                self._narrator_tts_inflight_task = tts_task
                 try:
-                    # ТЗ 01.12: прямой TTS НЕ привязан к отменяемому воркеру
-                    # буфера (flush_task). _dialogue_buffer_schedule_flush
-                    # отменяет старую flush-задачу при каждом новом кадре
-                    # OCR — без shield CancelledError молча обрывал
-                    # HTTP-запрос озвучки. asyncio.shield изолирует
-                    # HTTP-вызов: отмена воркера его не достаёт, звук
-                    # доигрывает.
-                    tts_task = asyncio.ensure_future(
-                        speak_fn(self._narrator_config(), clean)
+                    await asyncio.shield(asyncio.wait({tts_task}))
+                    # Штатный путь: TTS завершён (не отменён) — берём его
+                    # результат для метаданных субтитров. Done-callback
+                    # (_narrator_finish_detached_tts._on_done) при успехе
+                    # метки/пуша не дублирует: пуш субтитров делает воркер.
+                    ok, detail = tts_task.result()
+                except asyncio.CancelledError:
+                    # Воркера отменили, но TTS-задача продолжает жить.
+                    # Субтитры и финальную метку конвейера доставит
+                    # done-callback независимой задачи (_narrator_...
+                    # _finish_detached_tts), чтобы реплика не потерялась.
+                    self._narrator_finish_detached_tts(
+                        tts_task,
+                        shared=shared,
+                        scene_id=scene_id,
+                        route_id=route_id,
+                        content=clean,
+                        quiet=quiet,
+                        pipeline=str(pipeline),
+                        line_id=hashlib.sha256(
+                            clean.encode("utf-8")
+                        ).hexdigest()[:16],
                     )
-                    self._narrator_tts_inflight_task = tts_task
-                    try:
-                        ok, detail = await asyncio.shield(tts_task)
-                    except asyncio.CancelledError:
-                        # Воркера отменили, но TTS-задача продолжает жить.
-                        # Субтитры и финальную метку конвейера доставит
-                        # done-callback независимой задачи (_narrator_...
-                        # _finish_detached_tts), чтобы реплика не потерялась.
-                        self._narrator_finish_detached_tts(
-                            tts_task,
-                            shared=shared,
-                            scene_id=scene_id,
-                            route_id=route_id,
-                            content=clean,
-                            quiet=quiet,
-                            pipeline=str(pipeline),
-                            line_id=hashlib.sha256(
-                                clean.encode("utf-8")
-                            ).hexdigest()[:16],
-                        )
-                        self._narrator_trace(
-                            "direct pipeline worker cancelled during TTS "
-                            "(speech continues detached)"
-                        )
-                        raise
+                    self._narrator_trace(
+                        "direct pipeline worker cancelled during TTS "
+                        "(speech continues detached)"
+                    )
+                    raise
                 except Exception as exc:  # noqa: BLE001 — не роняем пуш
                     ok, detail = False, f"{type(exc).__name__}: {exc}"
                 metadata["tts_status"] = "sent" if ok else "failed"

@@ -205,6 +205,67 @@ def Ok(value: Any = None) -> Any:
     return _SdkOk(to_msgpack_safe(value))
 
 
+def _playback_pipeline_tts_addr(owner: Any, pipeline: str) -> str:
+    """ТЗ 01.12 (потерянные строки, п.4): адрес TTS в строке состояния с
+    РЕАЛЬНЫМ портом: conf narrator_tts_api_port → env NEKO_MAIN_SERVER_PORT
+    → 48911 (та же цепочка, что в agent_narrator._narrator_tts_url)."""
+    if pipeline == "direct":
+        cfg = getattr(owner, "_cfg", None)
+        port: Any = getattr(cfg, "narrator_tts_api_port", "") or "" if cfg is not None else ""
+        if not port:
+            try:
+                port = int(
+                    str(os.environ.get("NEKO_MAIN_SERVER_PORT") or "").strip()
+                    or 0
+                )
+            except (TypeError, ValueError):
+                port = 0
+        if not port:
+            port = 48911
+        game_type = "galgame"
+        if cfg is not None:
+            game_type = str(
+                getattr(cfg, "narrator_tts_game_type", "galgame") or "galgame"
+            )
+        return f"direct: POST /api/game/{game_type}/speak:{port}"
+    if pipeline == "agent":
+        return "agent: LLM-ассистент ядра (proactive)"
+    return "off"
+
+
+def _playback_state_line(
+    owner: Any,
+    *,
+    mode: str,
+    pipeline: str,
+    capture: bool,
+    note: str = "",
+) -> str:
+    """ТЗ 01.12 (п.5): строка состояния конвейера озвучки — единый формат
+    для set_mode / set_tts_pipeline / set_playback_mode."""
+    cfg = getattr(owner, "_cfg", None)
+    if cfg is not None and bool(
+        getattr(cfg, "narrator_attention_gate_enabled", False)
+    ):
+        attention = "внимание (вероятностный гейт)"
+    else:
+        interval = 0.0
+        try:
+            interval = float(
+                getattr(cfg, "narrator_respond_min_interval_seconds", 0.0)
+                or 0.0
+            ) if cfg is not None else 0.0
+        except (TypeError, ValueError):
+            interval = 0.0
+        attention = f"периодический (min_interval={interval:g}с)"
+    prefix = f"({note}) " if note else ""
+    return (
+        f"{prefix}Состояние конвейера: mode={mode}, pipeline={pipeline}, "
+        f"TTS=[{_playback_pipeline_tts_addr(owner, pipeline)}], "
+        f"capture={capture}, алгоритм спутницы={attention}"
+    )
+
+
 def inspect_rapidocr_installation(**kwargs):
     kwargs.setdefault("plugin_id", "galgame_plugin")
     return _inspect_rapidocr_installation(**kwargs)

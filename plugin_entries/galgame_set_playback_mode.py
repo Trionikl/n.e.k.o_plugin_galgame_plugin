@@ -21,6 +21,8 @@ from ._common import (
     Err,
     Ok,
     SdkError,
+    _playback_pipeline_tts_addr,
+    _playback_state_line,
     _trace_log_write,
     plugin_entry,
     tr,
@@ -155,6 +157,41 @@ class _GalgameSetPlaybackModeMixin:
 
         if len(step_errors) == 3:
             return Err(SdkError("; ".join(step_errors)))
+
+        # ТЗ 01.12 (потерянные строки, п.3/п.4): ЕДИНСТВЕННАЯ итоговая строка
+        # состояния после применения всех шагов пульта (промежуточные строки
+        # пишут galgame_set_mode / galgame_set_tts_pipeline с пометкой).
+        if not step_errors:
+            try:
+                _final_mode = str(getattr(self._state, "mode", "") or mode)
+                _final_pipeline = str(
+                    getattr(self._cfg, "tts_output_pipeline", pipeline)
+                    or pipeline
+                )
+                _final_capture = bool(
+                    getattr(self._state, "capture_enabled", capture)
+                )
+                _trace_log_write(
+                    "UI",
+                    _playback_state_line(
+                        self,
+                        mode=_final_mode,
+                        pipeline=_final_pipeline,
+                        capture=_final_capture,
+                    ),
+                    {
+                        "playback": normalized,
+                        "mode": _final_mode,
+                        "tts_pipeline": _final_pipeline,
+                        "tts_addr": _playback_pipeline_tts_addr(
+                            self, _final_pipeline
+                        ),
+                        "capture_enabled": _final_capture,
+                        "final": True,
+                    },
+                )
+            except Exception:
+                pass
 
         # ТЗ 01.12 (п.6): саунд-чек короткой фразой при ЯВНОМ включении
         # Рассказчика/Сопровождения пользователем через пульт. При

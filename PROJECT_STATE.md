@@ -1,7 +1,8 @@
 # PROJECT_STATE.md — фактическое состояние плагина
 
-Обновлено: 01.12.2026 (ТЗ «Изоляция Рассказчика + прозрачность лога»: правки
-кода п.1-7 + аудит ядра п.0). Правило: код — источник истины. При расхождении
+Обновлено: 01.12.2026 (ТЗ «Потерянные строки TTS + аудит изоляции по логу»:
+изоляция inflight-TTS от отмены воркера, трейсы доставки, единая строка
+состояния, реальный порт TTS). Правило: код — источник истины. При расхождении
 этого файла с кодом верить коду, файл исправить. Здесь только проверенные
 факты; гипотезы живут в разделе 4 и фактами не считаются.
 
@@ -14,59 +15,61 @@
 
 ## 2. Проверенные факты
 
-- 01.12.2026: `pytest tests/ -q` → 115 passed (113 старых, из них 3 обновлены
-  под новые контракты с разрешения владельца, + 2 новых контрактных).
-- 01.12.2026: аудит ядра F:\PR\N.E.K.O (чтение, ядро не менялось) — обработка
-  push_message: proactive_bridge.py:48-53 `_resolve_delivery_mode`:
-  respond→"proactive", read→"passive", **blind→"silent"**;
-  character_runtime.py:1529-1530 форс-гвард blind→silent, :1619-1623 при
-  silent LLM-канал ядра полностью пропущен (не отвечает, не озвучивает);
-  chat-рендер (:1423-1428) зависит только от "chat" в visibility.
-  Legacy message_type="proactive_notification" (push_message_schema.py:
-  237-241 DeprecationWarning) сам ничего не синтезирует, но его дефолты
-  перевода visibility=[]/ai_behavior="respond" (:65-66) уводили пуш с
-  content в respond-канал — источник «отсебятины». Вывод: субтитры Рассказчика
-  = v2 visibility=["chat"] + ai_behavior="blind".
-- 01.12.2026: оба direct-пуша субтитров (agent_narrator.py: основная ветка и
-  _narrator_finish_detached_tts) переведены на v2: visibility=["chat"],
-  ai_behavior="blind". Legacy proactive_notification из direct-ветки уходит.
+- 01.12.2026: `pytest tests/ -q` → 116 passed (115 прежних + 1 новый
+  контрактный «отмена воркера не отменяет inflight-TTS»).
+- 01.12.2026 (ТЗ «потерянные строки»): аудит static/galgame_trace.log
+  20:56–20:58 — главный отменяющий flush-воркера: _dialogue_buffer_
+  schedule_flush (новый кадр OCR отменяет старый flush_task через
+  _cancel_foreign_task; 41 строка «Флаш буфера отменён», все штатные).
+  Прямых cancel() на _narrator_tts_inflight_task в коде нет; механика
+  доставки CancelledError в speak не воспроизведена (раздел 4).
+- 01.12.2026 (ТЗ «потерянные строки»): inflight-TTS отсоединена от отмены
+  воркера — в direct-ветке _narrate_lines_core ожидание заменено на
+  await asyncio.shield(asyncio.wait({tts_task})): wait при собственной
+  отмене НЕ отменяет переданные задачи. При отмене воркера TTS доигрывает,
+  пуш субтитров и метку tts_ok/tts_cancelled доставляет done-callback
+  _narrator_finish_detached_tts; прерывание звука — только interrupt_audio
+  на стороне ядра. Штатный путь: воркер берёт tts_task.result() и сам
+  ставит tts_status — пуш не дублируется. Трейс места отмены: в _on_done
+  при CancelledError пишется cancel_stack + line_id.
+- 01.12.2026 (ТЗ «потерянные строки»): трейс «Сообщение/пуш успешно
+  доставлен» (и «после повтора») в agent_sync.py дополнен полями
+  ai_behavior, visibility, legacy_message_type.
+- 01.12.2026 (ТЗ «потерянные строки»): единая строка состояния конвейера —
+  хелперы _playback_state_line/_playback_pipeline_tts_addr в
+  plugin_entries/_common.py. galgame_set_mode и galgame_set_tts_pipeline
+  пишут строку с пометкой «(промежуточно)» (final=false); итоговую после
+  всех шагов пишет galgame_set_playback_mode (final=true). Порт TTS в
+  строке реальный: conf narrator_tts_api_port → env NEKO_MAIN_SERVER_PORT
+  → 48911 (раньше подставлялся «?»).
+- 01.12.2026: аудит ядра F:\PR\N.E.K.O (чтение, ядро не менялось):
+  proactive_bridge.py:48-53 respond→proactive, read→passive, blind→silent;
+  character_runtime.py:1529-1530 blind-гвард, :1619-1623 silent пропускает
+  LLM-канал ядра (не отвечает, не озвучивает), chat-рендер (:1423-1428)
+  зависит только от "chat" в visibility. Legacy proactive_notification
+  (DeprecationWarning push_message_schema.py:237-241) с дефолтами
+  visibility=[]/respond (:65-66) уводил пуш в ответ-канал — источник
+  «отсебятины». Субтитры Рассказчика = v2 visibility=["chat"] +
+  ai_behavior="blind"; оба direct-пуша (основная ветка и
+  _narrator_finish_detached_tts) на нём.
 - 01.12.2026: _narrate_lines_core при mode=="narrator" форсирует
-  pipeline="direct" независимо от tts_output_pipeline (локальная переменная,
-  конфиг не меняется; trace «pipeline forced direct»).
+  pipeline="direct" (локальная переменная, конфиг не меняется).
 - 01.12.2026: _run_scene_capsule_task берёт живой mode пульта
-  (plugin._state.mode), а не снимок shared из буфера (гонка режима:
-  shared подменяется копией с живым mode + WARN-строка при расхождении).
+  (plugin._state.mode), не снимок shared; WARN при расхождении.
 - 01.12.2026: trace-лог штампует локальное время с offset
-  (18:13:45.123+05:00), не UTC-Z (trace_log.py _format_line; docstring
-  обновлён; парсеров старого штампа «Z» от trace-лога в коде нет —
-  fromisoformat-парсеры других штампов не задеты).
-- 01.12.2026: прозрачность лога — после каждой смены режима (galgame_set_mode)
-  и канала озвучки (galgame_set_tts_pipeline) пишется итоговая строка
-  состояния: mode, pipeline, адрес TTS, capture, алгоритм спутницы. На каждую
-  стабильную строку нарратор пишет «Решение по стабильной строке»
-  (mode/pipeline/действие) и WARN при расхождении фактического mode с mode
-  пульта. Причины дропов (dwell/skip_gap/гейты/capture paused) уже
-  логировались ранее — сохранены.
-- 01.12.2026: авто-саундчек при явном включении Рассказчика/Сопровождения
-  через galgame_set_playback_mode (после успешного применения плана; фразы
-  «Рассказчик активен» / «Сопровождение активно» через
-  play_sound_check_phrase). При восстановлении из store саундчека нет
-  (плагин вызывает _set_runtime_from_store, не entry). Заменяет D1 от
-  27.11.2026 (решение владельца в ТЗ 01.12); ручная кнопка
-  galgame_sound_check осталась.
-- 01.12.2026: разбор static/galgame_trace.log (1054 строки, 30.11 21:51 —
-  01.12 10:40). Сеанс с «отсебятиной» (30.11 21:52–22:14) шёл в
-  mode=companion, pipeline=agent: narrate_enter ×42 (все pipeline=agent),
-  narration pushed ×3 «pipeline=agent mode=companion» (строки 29/457/690).
-- 01.12.2026: прямой TTS подтверждён живым прогоном: sound_check 10:00:23 →
-  POST http://127.0.0.1:48911/api/game/galgame/speak → HTTP 200 queued,
-  tts_ms 734 (строки 1026-1027 лога).
-- 01.12.2026: активный OCR-бэкенд на машине владельца — winocr, захват dxcam
-  (строка 1028 лога).
-- Миграционные тесты выведены из прогона pytest, лежат в `legacy_archive/migrated/`.
-  Возвращать их в прогон запрещено.
-- При выходе pytest ядро N.E.K.O печатает в atexit `ModuleNotFoundError:
-  plugin._logging_runtime`. Безвредный шум teardown. НЕ чинить — ядро не трогаем.
+  (18:13:45.123+05:00), не UTC-Z (trace_log.py _format_line).
+- 01.12.2026: прозрачность лога — на каждую стабильную строку нарратор
+  пишет «Решение по стабильной строке» (mode/pipeline/действие) и WARN при
+  расхождении mode с пультом; причины дропов сохранены. Авто-саундчек при
+  явном включении Рассказчика/Сопровождения через galgame_set_playback_mode;
+  при восстановлении из store саундчека нет.
+- 01.12.2026: сеанс с «отсебятиной» 30.11 шёл в mode=companion,
+  pipeline=agent (narrate_enter ×42). Прямой TTS подтверждён живым прогоном
+  (sound_check → HTTP 200 queued, tts_ms 734). OCR-бэкенд — winocr, захват
+  dxcam.
+- Миграционные тесты выведены из прогона pytest (legacy_archive/migrated/),
+  возвращать в прогон запрещено. При выходе pytest ядро печатает в atexit
+  `ModuleNotFoundError: plugin._logging_runtime` — безвредный шум, не чинить.
 - Точка входа: `plugin.plugins.galgame_plugin.plugin_core:GalgamePlugin`.
 - GitHub-копия отстаёт от локальной: последний push 20.11.2026 (`6627e3a`).
   Локальные правки декабря не запушены (push делает только владелец).
@@ -102,7 +105,9 @@
 3. pipeline=direct: _narrator_direct_tts_speak (agent_narrator.py:57) →
    POST /api/game/{game_type}/speak (шаблон :40; порт: narrator_tts_api_port →
    env NEKO_MAIN_SERVER_PORT → 48911, :44-54). LLM не участвует. Субтитры-пуш
-   идут независимо от результата TTS; вызов изолирован asyncio.shield (:805).
+   идут независимо от результата TTS; TTS-задача отсоединена от отмены
+   воркера: await asyncio.shield(asyncio.wait({tts_task})) (agent_narrator.py
+   direct-ветка; при отмене воркера done-callback доставляет пуш).
 4. pipeline=agent (дефолт, plugin.toml:68): gateway.narrate_line
    (llm_gateway.py:310, очистка/EN→RU) → _push_agent_message(kind="narration",
    ai_behavior="respond") (agent_narrator.py:981-999) → plugin.push_message
@@ -124,30 +129,27 @@
 
 ## 4. Открытые проблемы
 
-- [x] Симптом «отсебятина Рассказчика» (подтверждён владельцем): причина —
-  legacy proactive_notification пуш с дефолтами respond/visibility=[] уводил
-  субтитры в ответ-канал ядра; в сеансе 30.11 отсебятина шла в
-  mode=companion+pipeline=agent (narrate_enter ×42, narration pushed ×3,
-  respond-пуши и scene_delta провоцировали ассистента). Снято 01.12.2026:
-  direct-ветка шлёт v2 blind-пуши (ядро молчит), narrator форсирует direct
-  (LLM ядра не участвует). Живой игровой сеанс narrator+direct — финальная
-  проверка за владельцем.
-- [ ] OCR-мусор («Диван Подвал Обновить Сохранить как Печать…», строка 763
-  лога 30.11) доходит до наррации/scene_delta; LLM-фильтр возвращал вход без
-  очистки (строки 26-27, 455: response == input). Отдельная задача.
+- [x] Симптом «отсебятина Рассказчика»: legacy respond-пуши уводили субтитры
+  в ответ-канал ядра (сеанс 30.11, companion+agent). Снято 01.12.2026:
+  blind-пуши + форс direct. Живой игровой сеанс narrator+direct — проверка
+  за владельцем.
+- [ ] Точная механика доставки CancelledError внутрь inflight-TTS в проде
+  (лог 01.12 20:57:43 / 20:58:25) изолированно не воспроизведена: shield(tts)
+  по докам и в тестах отмену воркера не пропускает. Подозреваемые: повторные
+  cancel() flush-задачи (call_soon_threadsafe), httpx-внутренняя отмена.
+  Правка shield(wait) + cancel_stack-трейс — диагностическая страховка.
+- [ ] OCR-мусор доходит до наррации/scene_delta; LLM-фильтр возвращал вход
+  без очистки (лог 30.11). Отдельная задача.
 
 ## 5. Не проверено
 
-- Живой игровой сеанс в связке narrator + pipeline=direct (сам direct-вызов
-  подтверждён HTTP 200 01.12, но это был sound_check, не дубляж игры).
-- Качество LLM-фильтра narrate_line: в логе 30.11 он возвращал вход без
-  очистки OCR-мусора (строки 26-27, 455) — реакция фильтра на «правильный»
-  вход не проверена тестами реальной модели.
-- Фактический путь файла store на диске (ключи и persist подтверждены кодом:
-  plugin_config_service.py:169, store/core.py:237-316, plugin_core.py:2968-3136).
+- Живой игровой сеанс narrator + pipeline=direct после правки изоляции
+  inflight-TTS (shield(wait)): строки не должны теряться, отмены TTS —
+  отсутствовать или трассироваться.
+- Качество LLM-фильтра narrate_line на «правильном» входе (реальная модель).
+- Фактический путь файла store на диске (ключи и persist подтверждены кодом).
 - Эндпоинт ядра main_routers/game_router/runtime.py — файл ядра не читался
-  (ссылка из комментария agent_narrator.py:35-39; сам HTTP-эндпоинт
-  подтверждён ответом 200).
+  (HTTP-эндпоинт подтверждён ответом 200).
 
 ## 6. Правила ведения файла
 
