@@ -244,6 +244,12 @@ class GalgameNarratorMixin:
                         route_id=route_id,
                         priority=7,
                         metadata=metadata,
+                        # ТЗ 01.12 (п.1): субтитры видны только в чате, ядро
+                        # не отвечает и не озвучивает (blind → silent, LLM-
+                        # канал ядра пропущен; chat-рендер не зависит от
+                        # ai_behavior — см. PROJECT_STATE.md, аудит ядра).
+                        visibility=["chat"],
+                        ai_behavior="blind",
                     )
                 )
                 self._narrator_tts_subtitles_task = push_task
@@ -531,6 +537,14 @@ class GalgameNarratorMixin:
             )
             return
         pipeline = conf.get("pipeline", "agent")
+        # ТЗ 01.12 (п.2): Рассказчик всегда идёт прямым конвейером —
+        # независимо от tts_output_pipeline на пульте. Форс локальной
+        # переменной, конфиг плагина не трогаем.
+        if mode == "narrator" and pipeline != "direct":
+            self._narrator_trace(
+                f"pipeline forced direct (mode=narrator, configured={pipeline})"
+            )
+            pipeline = "direct"
         if pipeline == "off":
             self._narrator_trace(
                 f"dropped: pipeline_off lines={len(lines)} mode={mode}"
@@ -551,6 +565,37 @@ class GalgameNarratorMixin:
         )
 
         quiet = self._narrator_is_quiet(mode)
+
+        # ТЗ 01.12 (п.5): строка решения по каждой стабильной строке —
+        # фактические mode/pipeline и действие (TTS / буфер / дроп).
+        # Также предупреждение при расхождении фактического mode обработки
+        # с mode пульта (живое состояние плагина).
+        try:
+            _plugin = getattr(self, "_plugin", None)
+            _panel_mode = ""
+            if _plugin is not None:
+                _panel_mode = str(
+                    getattr(getattr(_plugin, "_state", None), "mode", "") or ""
+                )
+            if _panel_mode and _panel_mode != mode:
+                _trace_log_write(
+                    "NARRATOR",
+                    "Предупреждение: фактический mode обработки не совпадает "
+                    "с mode пульта",
+                    {"processing_mode": mode, "panel_mode": _panel_mode},
+                )
+            _action = (
+                "TTS" if pipeline == "direct" else
+                ("буфер" if quiet else "LLM-конвейер агента")
+            )
+            _trace_log_write(
+                "NARRATOR",
+                f"Решение по стабильной строке: mode={mode}, "
+                f"pipeline={pipeline}, действие={_action}",
+                {"mode": mode, "pipeline": pipeline, "action": _action, "lines": len(lines)},
+            )
+        except Exception:
+            pass
 
         now_mono = asyncio.get_running_loop().time()
         # Троттлинг ответов агента: ДО валидации и LLM-вызова. Контекст сцены
@@ -852,6 +897,10 @@ class GalgameNarratorMixin:
                 route_id=route_id,
                 priority=7,
                 metadata=metadata,
+                # ТЗ 01.12 (п.1): v2-пуш вместо legacy proactive_notification —
+                # субтитры только в чат, ядро молчит (blind → silent).
+                visibility=["chat"],
+                ai_behavior="blind",
             )
             self._narrator_last_respond_at = asyncio.get_running_loop().time()
             self._narrator_trace(

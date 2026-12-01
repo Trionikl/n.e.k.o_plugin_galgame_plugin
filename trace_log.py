@@ -9,7 +9,7 @@
 - ``set_trace_logging_enabled(enabled, persist=False)`` / ``is_trace_logging_enabled()``.
 - ``read_trace_log(max_chars=...)`` / ``clear_trace_log()``.
 
-Строка лога: ``[ISO-8601 UTC] [CATEGORY] message | json-data``.
+Строка лога: ``[ISO-8601 с локальным offset, напр. 18:13:45.123+05:00] [CATEGORY] message | json-data``.
 Ротация при переполнении файла (макс. размер -> сдвиг в .1). Лог пишется в
 ``static/galgame_trace.log`` — его раздаёт штатный UI-прокси ядра
 (``GET /plugin/galgame_plugin/ui/galgame_trace.log``), поэтому в кастомных
@@ -22,7 +22,7 @@ import json
 import os
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -292,8 +292,17 @@ class _TraceLogger:
     # -- internals -----------------------------------------------------------
     @staticmethod
     def _format_line(category: str, message: str, data: Any) -> str:
-        stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + (
-            f"{datetime.now(timezone.utc).microsecond // 1000:03d}Z"
+        # ТЗ 01.12 (п.4): локальное время с offset (18:13:45.123+05:00),
+        # не UTC-Z — в логе видно локальное «настенное» время без сверки
+        # с часовым поясом. fromisoformat парсит такой штамп как offset-aware.
+        now = datetime.now().astimezone()
+        offset = now.strftime("%z")  # например "+0500"
+        if len(offset) >= 5:
+            offset = offset[:3] + ":" + offset[3:]
+        stamp = (
+            now.strftime("%Y-%m-%dT%H:%M:%S.")
+            + f"{now.microsecond // 1000:03d}"
+            + offset
         )
         line = f"[{stamp}] [{str(category or 'INFO').upper()}] {str(message or '').strip()}"
         if data is not None:

@@ -30,7 +30,12 @@ async def test_narrator_mode_behavior(tmp_path: Path) -> None:
         host_adapter=adapter,
     )
     
-    shared = {"mode": "narrator", "push_notifications": True}
+    # ТЗ 01.12 (п.2): narrator форсирует direct-конвейер (субтитры без
+    # спикер-рамки), поэтому agent-пуш с «[Игра] Спикер: ...» проверяем
+    # в режиме companion — живой mode плагина тоже companion.
+    with plugin._state_lock:
+        plugin._state.mode = "companion"
+    shared = {"mode": "companion", "push_notifications": True}
     
     from market_plugins.galgame_plugin.service import (
         mode_allows_agent_actuation,
@@ -149,7 +154,11 @@ async def test_agent_pipeline_pushes_game_event_with_respond(tmp_path: Path) -> 
 async def test_agent_pipeline_skips_push_when_llm_filters_everything(
     tmp_path: Path,
 ) -> None:
-    """Пустая наррация от LLM = в кадре только UI-шум → push не уходит."""
+    """Пустая наррация от LLM = в кадре только UI-шум → push не уходит.
+
+    ТЗ 01.12 (п.2): режим narrator форсирует direct-конвейер (LLM не
+    участвует), поэтому контракт «agent-конвейер + LLM-фильтр» проверяем
+    в режиме companion."""
     from tests.support.agent_full_flow import _FakeLLMGateway
 
     agent, _plugin = _narrator_agent(
@@ -164,7 +173,7 @@ async def test_agent_pipeline_skips_push_when_llm_filters_everything(
 
     agent._push_agent_message = fake_push  # type: ignore
     agent._context_config = _gates_off_config()  # type: ignore
-    shared = {"mode": "narrator", "push_notifications": True}
+    shared = {"mode": "companion", "push_notifications": True}
     await agent._maybe_narrate_lines(
         shared, _narrator_lines(), scene_id="s1", route_id="r1"
     )
@@ -862,6 +871,13 @@ async def test_scene_delta_read_mode_when_attention_suppressed(
 
     agent._maybe_narrate_lines = fake_narrate  # type: ignore
     shared = {"mode": "companion", "push_notifications": True}
+    # ТЗ 01.12 (п.3): _run_scene_capsule_task берёт ЖИВОЙ mode пульта
+    # (plugin._state.mode), а не снимок shared — синхронизируем их,
+    # чтобы проверялась именно ветка suppressed, а не гонка режима.
+    plugin = getattr(agent, "_plugin", None)
+    if plugin is not None:
+        with plugin._state_lock:
+            plugin._state.mode = "companion"
 
     # freshness_check требует order == _scene_summary_latest_observed_order,
     # observation_epoch и совпадения scene/route: имитируем штатный путь
@@ -895,3 +911,96 @@ async def test_scene_delta_read_mode_when_attention_suppressed(
     assert result is True
     assert len(pushed) == 1
     assert pushed[0]["ai_behavior"] == "read"
+
+
+# ── ТЗ 01.12: изоляция Рассказчика + форс direct-конвейера ──
+
+
+@pytest.mark.asyncio
+async def test_direct_subtitles_push_not_respond_or_proactive(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """narrator+direct: пуш субтитров идёт как v2 (visibility=["chat"],
+    ai_behavior="blind") — без legacy message_type и без respond/proactive.
+    Ядро молчит: не отвечает и не озвучивает субтитры (см. аудит ядра в
+    PROJECT_STATE.md: blind → delivery_mode=silent → LLM-канал пропущен)."""
+    from market_plugins.galgame_plugin import agent_narrator as narrator_module
+
+    async def fake_speak_async(conf, line):
+        return True, "queued (HTTP 200)"
+
+    monkeypatch.setattr(narrator_module, "_narrator_direct_tts_speak", fake_speak_async)
+    agent, _plugin = _narrator_agent(tmp_path)
+    pushed: list[dict] = []
+
+    async def fake_push(shared, **kwargs):
+        pushed.append(kwargs)
+        return True
+
+    agent._push_agent_message = fake_push  # type: ignore
+    agent._context_config = _gates_off_config(
+        tts_output_pipeline="direct",
+        narrator_tts_api_port=48999,
+        narrator_tts_game_type="galgame",
+    )  # type: ignore
+    shared = {"mode": "narrator", "push_notifications": True}
+    await agent._maybe_narrate_lines(
+        shared, _narrator_lines(), scene_id="s1", route_id="r1"
+    )
+
+    assert len(pushed) == 1
+    assert pushed[0]["kind"] == "narration"
+    # v2-контракт: слепые субтитры только в чат.
+    assert pushed[0]["ai_behavior"] == "blind"
+    assert pushed[0].get("visibility") == ["chat"]
+    # Legacy proactive_notification не используется.
+    assert "message_type" not in pushed[0]
+    assert "content_type" not in pushed[0] or pushed[0]["content_type"] != "proactive"
+
+
+@pytest.mark.asyncio
+async def test_narrator_mode_forces_direct_pipeline(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """ТЗ 01.12 (п.2): mode=narrator форсирует direct-конвейер независимо
+    от tts_output_pipeline="agent" — LLM-фильтр не вызывается, озвучка
+    идёт прямым TTS, метаданные пула фиксируют фактический pipeline=direct."""
+    from market_plugins.galgame_plugin import agent_narrator as narrator_module
+    from tests.support.agent_full_flow import _FakeLLMGateway
+
+    gateway = _FakeLLMGateway(
+        narrate_payload={"narration": "Доброе утро!", "degraded": False}
+    )
+    speak_calls: list[str] = []
+
+    async def fake_speak_async(conf, line):
+        speak_calls.append(line)
+        return True, "queued (HTTP 200)"
+
+    monkeypatch.setattr(narrator_module, "_narrator_direct_tts_speak", fake_speak_async)
+    agent, _plugin = _narrator_agent(tmp_path, gateway=gateway)
+    pushed: list[dict] = []
+
+    async def fake_push(shared, **kwargs):
+        pushed.append(kwargs)
+        return True
+
+    agent._push_agent_message = fake_push  # type: ignore
+    agent._context_config = _gates_off_config(
+        tts_output_pipeline="agent",
+        narrator_tts_api_port=48999,
+        narrator_tts_game_type="galgame",
+    )  # type: ignore
+    shared = {"mode": "narrator", "push_notifications": True}
+    await agent._maybe_narrate_lines(
+        shared, _narrator_lines(), scene_id="s1", route_id="r1"
+    )
+
+    # LLM-фильтр НЕ вызван — конвейер форсирован в direct.
+    assert gateway.narrate_calls == []
+    # Прямой TTS состоялся.
+    assert len(speak_calls) == 1
+    # Пуш субтитров — blind, метаданные фиксируют фактический direct.
+    assert len(pushed) == 1
+    assert pushed[0]["ai_behavior"] == "blind"
+    assert pushed[0]["metadata"]["tts_pipeline"] == "direct"

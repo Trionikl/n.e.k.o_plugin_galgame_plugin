@@ -59,6 +59,44 @@ class _GalgameSetTtsPipelineMixin:
             )
         except Exception:
             pass
+
+        # ТЗ 01.12 (п.5): прозрачность — после смены конвейера итоговая
+        # строка полного состояния озвучки.
+        try:
+            _capture = bool(getattr(self._state, "capture_enabled", False))
+            if pipeline == "direct":
+                _tts_addr = (
+                    "direct: POST /api/game/"
+                    + str(getattr(self._cfg, "narrator_tts_game_type", "galgame") or "galgame")
+                    + "/speak:"
+                    + str(getattr(self._cfg, "narrator_tts_api_port", "") or "?")
+                )
+            elif pipeline == "agent":
+                _tts_addr = "agent: LLM-ассистент ядра (proactive)"
+            else:
+                _tts_addr = "off"
+            _mode = str(getattr(self._state, "mode", "") or "")
+            _attention = (
+                "внимание (вероятностный гейт)"
+                if bool(getattr(self._cfg, "narrator_attention_gate_enabled", False))
+                else "периодический (min_interval="
+                + f"{float(getattr(self._cfg, 'narrator_respond_min_interval_seconds', 0.0) or 0.0):g}с)"
+            )
+            _trace_log_write(
+                "UI",
+                "Состояние конвейера после смены канала озвучки: "
+                f"mode={_mode}, pipeline={pipeline}, TTS=[{_tts_addr}], "
+                f"capture={_capture}, алгоритм спутницы={_attention}",
+                {
+                    "mode": _mode,
+                    "tts_pipeline": pipeline,
+                    "tts_addr": _tts_addr,
+                    "capture_enabled": _capture,
+                    "companion_algo": _attention,
+                },
+            )
+        except Exception:
+            pass
         return Ok({
             "tts_output_pipeline": pipeline,
             "summary": f"Канал озвучки: {labels.get(pipeline, pipeline)}",

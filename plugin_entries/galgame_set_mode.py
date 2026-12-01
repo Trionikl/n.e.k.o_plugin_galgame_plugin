@@ -245,6 +245,46 @@ class _GalgameSetModeMixin:
         except Exception:
             pass
 
+        # ТЗ 01.12 (п.5): прозрачность — после смены режима итоговая строка
+        # полного состояния конвейера озвучки.
+        try:
+            _tts_pipeline = str(
+                getattr(self._cfg, "tts_output_pipeline", "agent") or "agent"
+            )
+            _capture = bool(getattr(self._state, "capture_enabled", False))
+            if _tts_pipeline == "direct":
+                _tts_addr = (
+                    "direct: POST /api/game/"
+                    + str(getattr(self._cfg, "narrator_tts_game_type", "galgame") or "galgame")
+                    + "/speak:"
+                    + str(getattr(self._cfg, "narrator_tts_api_port", "") or "?")
+                )
+            elif _tts_pipeline == "agent":
+                _tts_addr = "agent: LLM-ассистент ядра (proactive)"
+            else:
+                _tts_addr = "off"
+            _attention = (
+                "внимание (вероятностный гейт)"
+                if bool(getattr(self._cfg, "narrator_attention_gate_enabled", False))
+                else "периодический (min_interval="
+                + f"{float(getattr(self._cfg, 'narrator_respond_min_interval_seconds', 0.0) or 0.0):g}с)"
+            )
+            _trace_log_write(
+                "UI",
+                "Состояние конвейера после смены режима: "
+                f"mode={mode}, pipeline={_tts_pipeline}, TTS=[{_tts_addr}], "
+                f"capture={_capture}, алгоритм спутницы={_attention}",
+                {
+                    "mode": mode,
+                    "tts_pipeline": _tts_pipeline,
+                    "tts_addr": _tts_addr,
+                    "capture_enabled": _capture,
+                    "companion_algo": _attention,
+                },
+            )
+        except Exception:
+            pass
+
         # При входе в choice_advisor автоматически включаем OCR fast loop; при выходе отключаем только авто-включённый.
         if mode == MODE_CHOICE_ADVISOR and old_mode != MODE_CHOICE_ADVISOR:
             if not self._ocr_fast_loop_should_run():
@@ -259,10 +299,9 @@ class _GalgameSetModeMixin:
                 self._fast_loop_auto_enabled = False
                 await self._cancel_ocr_fast_loop()
 
-        # D1 (ТЗ 27.11.2026): саунд-чек больше НЕ запускается автоматически
-        # при смене режима — только по явному действию пользователя через
-        # entry galgame_sound_check. Двойные «phrase queued» при переключении
-        # (log 27.11: 16:18:15.308 и 16:18:16.437) исключены.
+        # ТЗ 01.12 (п.6): авто-саундчек при явном включении переехал в
+        # galgame_set_playback_mode (см. комментарий там). Здесь — только
+        # ручная кнопка «Проверить звук» (galgame_sound_check).
 
         if self._game_agent is not None and not mode_allows_agent_actuation(mode):
             try:

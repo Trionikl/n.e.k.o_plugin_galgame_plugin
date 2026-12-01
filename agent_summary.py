@@ -2427,6 +2427,31 @@ class AgentSummaryMixin:
 
         if not freshness_check():
             return False
+        # ТЗ 01.12 (п.3): гонка режима — shared здесь это снимок, захваченный
+        # при ingest; пока реплика ждала flush, пользователь мог переключить
+        # режим. Обработку ведём по ЖИВОМУ mode плагина, снимок — только
+        # как fallback (агент без _plugin в тестах).
+        plugin = getattr(self, "_plugin", None)
+        live_mode = ""
+        if plugin is not None:
+            try:
+                live_mode = str(getattr(getattr(plugin, "_state", None), "mode", "") or "")
+            except Exception:
+                live_mode = ""
+        snapshot_mode = str(shared.get("mode") or "")
+        if live_mode:
+            if live_mode != snapshot_mode and snapshot_mode:
+                try:
+                    _trace_log_write(
+                        "AGENT",
+                        "Внимание: mode снимка буфера не совпадает с текущим "
+                        "режимом пульта — обработка по актуальному режиму",
+                        {"snapshot_mode": snapshot_mode, "live_mode": live_mode},
+                    )
+                except Exception:
+                    pass
+            shared = dict(shared)
+            shared["mode"] = live_mode
         await self._maybe_narrate_lines(
             shared,
             new_stable_lines,

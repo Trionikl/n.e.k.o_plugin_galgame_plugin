@@ -156,11 +156,19 @@ class _GalgameSetPlaybackModeMixin:
         if len(step_errors) == 3:
             return Err(SdkError("; ".join(step_errors)))
 
-        # D1 (ТЗ 27.11.2026): саунд-чек больше НЕ запускается автоматически
-        # при смене режима — только по явному действию пользователя через
-        # entry galgame_sound_check (кнопка «Проверить звук» на вкладке
-        # «Озвучка»). Двойные фразы «phrase queued» с разницей в секунду
-        # при переключении режимов исключены.
+        # ТЗ 01.12 (п.6): саунд-чек короткой фразой при ЯВНОМ включении
+        # Рассказчика/Сопровождения пользователем через пульт. При
+        # восстановлении из store (плагин сам вернул сохранённый режим,
+        # минуя этот entry) саунд-чек НЕ запускается. Формулировка заменяет
+        # D1 от ТЗ 27.11.2026; ручная кнопка galgame_sound_check остаётся.
+        if not step_errors and normalized in {"narrator", "companion"}:
+            agent = getattr(self, "_game_agent", None)
+            sound_check = getattr(agent, "play_sound_check_phrase", None)
+            if callable(sound_check):
+                sound_check(
+                    "Рассказчик активен" if normalized == "narrator"
+                    else "Сопровождение активно"
+                )
         result: dict[str, Any] = {
             "playback": normalized,
             "mode": mode,
