@@ -657,6 +657,10 @@ class AgentLifecycleMixin:
 
             def _cancel_if_pending() -> None:
                 if not task.done():
+                    from .trace_log import trace_task_cancel
+                    trace_task_cancel(
+                        task, "_cancel_foreign_task (внешний/чужой loop)"
+                    )
                     task.cancel()
 
             task_loop.call_soon_threadsafe(_cancel_if_pending)
@@ -738,6 +742,10 @@ class AgentLifecycleMixin:
                         int(version or 0),
                     )
             if task in pending_set:
+                from .trace_log import trace_task_cancel
+                trace_task_cancel(
+                    task, f"_cancel_scene_capsule_tasks: {reason or ''}"
+                )
                 task.cancel()
 
         if cancelled_orders:
@@ -811,6 +819,8 @@ class AgentLifecycleMixin:
             task_meta["restore_schedule_on_failure"] = False
             task_meta["permanent_cancellation_reason"] = str(reason or "")
         for task in pending:
+            from .trace_log import trace_task_cancel
+            trace_task_cancel(task, f"_cancel_scene_memory_tasks: {reason or ''}")
             task.cancel()
         self._summary_tasks.clear()
         self._summary_task_meta.clear()
@@ -854,6 +864,8 @@ class AgentLifecycleMixin:
         ]
         for task in tasks:
             if not task.done():
+                from .trace_log import trace_task_cancel
+                trace_task_cancel(task, "_cancel_consultation_tasks")
                 task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
@@ -947,6 +959,8 @@ class AgentLifecycleMixin:
     ) -> None:
         self._start_generation += 1
         if self._planning_task is not None:
+            from .trace_log import trace_task_cancel
+            trace_task_cancel(self._planning_task, "_reset_runtime_state")
             self._planning_task.cancel()
             await asyncio.gather(self._planning_task, return_exceptions=True)
             self._planning_task = None

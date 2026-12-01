@@ -450,6 +450,10 @@ class GameLLMAgent(
         if self._planning_task is None:
             return False
         self._trace_runtime("query_status interrupted in-flight choice planning")
+        from .trace_log import trace_task_cancel
+        trace_task_cancel(
+            self._planning_task, "_interrupt_for_status_query"
+        )
         self._planning_task.cancel()
         await asyncio.gather(self._planning_task, return_exceptions=True)
         self._planning_task = None
@@ -491,6 +495,8 @@ class GameLLMAgent(
             if now - self._planning_started_at < self._CHOICE_PLANNING_TIMEOUT_SECONDS:
                 return
             self._trace_runtime("choice planning timed out; using visible choice fallback")
+            from .trace_log import trace_task_cancel
+            trace_task_cancel(task, "choice planning timed out")
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
             self._planning_task = None

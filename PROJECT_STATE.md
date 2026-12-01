@@ -1,8 +1,8 @@
 # PROJECT_STATE.md — фактическое состояние плагина
 
-Обновлено: 01.12.2026 (ТЗ «Потерянные строки TTS + аудит изоляции по логу»:
-изоляция inflight-TTS от отмены воркера, трейсы доставки, единая строка
-состояния, реальный порт TTS). Правило: код — источник истины. При расхождении
+Обновлено: 02.12.2026 (ТЗ «Место отмены TTS»: хелпер trace_task_cancel с
+caller_stack в момент .cancel(), вставлен во все точки отмены задач плагина).
+Правило: код — источник истины. При расхождении
 этого файла с кодом верить коду, файл исправить. Здесь только проверенные
 факты; гипотезы живут в разделе 4 и фактами не считаются.
 
@@ -15,54 +15,54 @@
 
 ## 2. Проверенные факты
 
-- 01.12.2026: `pytest tests/ -q` → 116 passed (115 прежних + 1 новый
-  контрактный «отмена воркера не отменяет inflight-TTS»).
-- 01.12.2026 (ТЗ «потерянные строки»): аудит static/galgame_trace.log
-  20:56–20:58 — главный отменяющий flush-воркера: _dialogue_buffer_
-  schedule_flush (новый кадр OCR отменяет старый flush_task через
-  _cancel_foreign_task; 41 строка «Флаш буфера отменён», все штатные).
-  Прямых cancel() на _narrator_tts_inflight_task в коде нет; механика
-  доставки CancelledError в speak не воспроизведена (раздел 4).
-- 01.12.2026 (ТЗ «потерянные строки»): inflight-TTS отсоединена от отмены
-  воркера — в direct-ветке _narrate_lines_core ожидание заменено на
-  await asyncio.shield(asyncio.wait({tts_task})): wait при собственной
-  отмене НЕ отменяет переданные задачи. При отмене воркера TTS доигрывает,
-  пуш субтитров и метку tts_ok/tts_cancelled доставляет done-callback
+- 02.12.2026: `pytest tests/ -q` → 117 passed (116 прежних + 1 новый
+  контрактный test_cancel_caller_stack_logged).
+- 02.12.2026 (ТЗ «место отмены TTS»): трейс отмены задач переносится в
+  МОМЕНТ вызова .cancel() — хелпер trace_task_cancel(task, reason) в
+  trace_log.py (канал CANCEL: task_name, task_coro, caller_stack —
+  traceback.format_stack()[-5:] вызывающего, reason). Стек, снятый внутри
+  отменённой задачи (cancel_stack в _narrator_finish_detached_tts._on_done),
+  всегда пуст — фреймы размотаны исключением; поэтому caller_stack
+  снимается снаружи, до task.cancel().
+- 02.12.2026 (ТЗ «место отмены TTS»): хелпер вставлен во ВСЕ точки .cancel()
+  кода плагина (grep подтверждён): agent_lifecycle._cancel_foreign_task
+  (внутри call_soon_threadsafe-callback), _cancel_scene_capsule_tasks,
+  _cancel_scene_memory_tasks, _cancel_consultation_tasks, _reset_runtime_state
+  (planning); agent_core._interrupt_for_status_query и _progress_planning
+  (timeout); agent_narrator._narrator_cancel_pending_dwell; agent_summary
+  (superseded капсулы); llm_gateway._cancel_foreign_task и shutdown;
+  smart_reading_pipeline (_cancel_debounce, barge-in); plugin_core (5 мест:
+  loop shutdown, bridge poll timeout/stop, ocr fast loop, advance monitor).
+  Прямых cancel() на _narrator_tts_inflight_task в коде по-прежнему нет —
+  inflight-TTS ничем не отменяется напрямую, доигрывает (контракт 01.12).
+- 01.12.2026 (ТЗ «потерянные строки»): аудит лога 20:56–20:58 — главный
+  отменяющий flush-воркера: _dialogue_buffer_schedule_flush (новый кадр OCR
+  отменяет flush_task; 41 строка «Флаш буфера отменён», все штатные).
+  inflight-TTS отсоединена от отмены воркера: await asyncio.shield(
+  asyncio.wait({tts_task})) в direct-ветке; при отмене воркера TTS доигрывает,
+  пуш/метку tts_ok|tts_cancelled доставляет done-callback
   _narrator_finish_detached_tts; прерывание звука — только interrupt_audio
-  на стороне ядра. Штатный путь: воркер берёт tts_task.result() и сам
-  ставит tts_status — пуш не дублируется. Трейс места отмены: в _on_done
-  при CancelledError пишется cancel_stack + line_id.
-- 01.12.2026 (ТЗ «потерянные строки»): трейс «Сообщение/пуш успешно
-  доставлен» (и «после повтора») в agent_sync.py дополнен полями
-  ai_behavior, visibility, legacy_message_type.
-- 01.12.2026 (ТЗ «потерянные строки»): единая строка состояния конвейера —
-  хелперы _playback_state_line/_playback_pipeline_tts_addr в
-  plugin_entries/_common.py. galgame_set_mode и galgame_set_tts_pipeline
-  пишут строку с пометкой «(промежуточно)» (final=false); итоговую после
-  всех шагов пишет galgame_set_playback_mode (final=true). Порт TTS в
-  строке реальный: conf narrator_tts_api_port → env NEKO_MAIN_SERVER_PORT
-  → 48911 (раньше подставлялся «?»).
+  ядра.
 - 01.12.2026: аудит ядра F:\PR\N.E.K.O (чтение, ядро не менялось):
   proactive_bridge.py:48-53 respond→proactive, read→passive, blind→silent;
-  character_runtime.py:1529-1530 blind-гвард, :1619-1623 silent пропускает
-  LLM-канал ядра (не отвечает, не озвучивает), chat-рендер (:1423-1428)
-  зависит только от "chat" в visibility. Legacy proactive_notification
-  (DeprecationWarning push_message_schema.py:237-241) с дефолтами
-  visibility=[]/respond (:65-66) уводил пуш в ответ-канал — источник
-  «отсебятины». Субтитры Рассказчика = v2 visibility=["chat"] +
-  ai_behavior="blind"; оба direct-пуша (основная ветка и
-  _narrator_finish_detached_tts) на нём.
+  character_runtime.py silent пропускает LLM-канал ядра (не отвечает, не
+  озвучивает), chat-рендер зависит только от "chat" в visibility. Legacy
+  proactive_notification с дефолтами visibility=[]/respond уводил пуш в
+  ответ-канал — источник «отсебятины». Субтитры Рассказчика = v2
+  visibility=["chat"] + ai_behavior="blind" (оба direct-пуша).
 - 01.12.2026: _narrate_lines_core при mode=="narrator" форсирует
-  pipeline="direct" (локальная переменная, конфиг не меняется).
-- 01.12.2026: _run_scene_capsule_task берёт живой mode пульта
+  pipeline="direct"; _run_scene_capsule_task берёт живой mode пульта
   (plugin._state.mode), не снимок shared; WARN при расхождении.
 - 01.12.2026: trace-лог штампует локальное время с offset
-  (18:13:45.123+05:00), не UTC-Z (trace_log.py _format_line).
-- 01.12.2026: прозрачность лога — на каждую стабильную строку нарратор
+  (18:13:45.123+05:00), не UTC-Z. На каждую стабильную строку нарратор
   пишет «Решение по стабильной строке» (mode/pipeline/действие) и WARN при
-  расхождении mode с пультом; причины дропов сохранены. Авто-саундчек при
-  явном включении Рассказчика/Сопровождения через galgame_set_playback_mode;
-  при восстановлении из store саундчека нет.
+  расхождении mode с пультом. Авто-саундчек при явном включении
+  Рассказчика/Сопровождения через galgame_set_playback_mode; из store — нет.
+- 01.12.2026: трейс «Сообщение/пуш успешно доставлен» дополнен ai_behavior,
+  visibility, legacy_message_type; единая строка состояния конвейера —
+  _playback_state_line/_playback_pipeline_tts_addr (порт: conf → env
+  NEKO_MAIN_SERVER_PORT → 48911), промежуточные помечены, итоговая в
+  set_playback_mode.
 - 01.12.2026: сеанс с «отсебятиной» 30.11 шёл в mode=companion,
   pipeline=agent (narrate_enter ×42). Прямой TTS подтверждён живым прогоном
   (sound_check → HTTP 200 queued, tts_ms 734). OCR-бэкенд — winocr, захват
@@ -137,7 +137,9 @@
   (лог 01.12 20:57:43 / 20:58:25) изолированно не воспроизведена: shield(tts)
   по докам и в тестах отмену воркера не пропускает. Подозреваемые: повторные
   cancel() flush-задачи (call_soon_threadsafe), httpx-внутренняя отмена.
-  Правка shield(wait) + cancel_stack-трейс — диагностическая страховка.
+  Диагностика 02.12: каналы CANCEL с caller_stack пишутся в момент .cancel()
+  во всех точках отмены — следующий живой сеанс покажет, кто именно отменял
+  TTS-задачу (если кто-то).
 - [ ] OCR-мусор доходит до наррации/scene_delta; LLM-фильтр возвращал вход
   без очистки (лог 30.11). Отдельная задача.
 

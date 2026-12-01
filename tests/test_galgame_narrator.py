@@ -1065,3 +1065,41 @@ async def test_worker_cancellation_does_not_cancel_inflight_tts(
     assert pushed[0]["kind"] == "narration"
     assert pushed[0]["ai_behavior"] == "blind"
     assert pushed[0]["metadata"]["tts_status"] == "sent"
+
+
+@pytest.mark.asyncio
+async def test_cancel_caller_stack_logged(monkeypatch) -> None:
+    """ТЗ 02.12: трейс отмены снимает стек ВЫЗЫВАЮЩЕГО в момент .cancel()
+    (снаружи отменённой задачи) — caller_stack непустой. Внутри отменённой
+    задачи стек пуст (фреймы размотаны исключением), поэтому хелпер
+    trace_task_cancel живёт в trace_log и вызывается ДО task.cancel()."""
+    from market_plugins.galgame_plugin import trace_log as trace_log_module
+
+    logged: list[tuple[str, str, dict]] = []
+
+    def fake_trace(channel, message, data=None):
+        logged.append((str(channel), str(message), dict(data or {})))
+
+    monkeypatch.setattr(trace_log_module, "trace", fake_trace)
+
+    async def victim() -> None:
+        await asyncio.sleep(10)
+
+    task = asyncio.ensure_future(victim())
+    await asyncio.sleep(0)  # задача стартовала
+    # Вызов хелпера из реального места отмены (снаружи задачи).
+    trace_log_module.trace_task_cancel(task, "тестовая отмена")
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    cancel_logs = [entry for entry in logged if entry[0] == "CANCEL"]
+    assert cancel_logs, "трейс CANCEL должен быть записан"
+    data = cancel_logs[-1][2]
+    caller_stack = data.get("caller_stack") or []
+    assert isinstance(caller_stack, list) and len(caller_stack) > 0, (
+        "caller_stack должен быть непустым (стек вызывающего до отмены)"
+    )
+    assert any("test_cancel_caller_stack_logged" in frame for frame in caller_stack)
+    assert data.get("reason") == "тестовая отмена"
+    assert data.get("task_name")

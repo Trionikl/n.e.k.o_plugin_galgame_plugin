@@ -227,7 +227,16 @@ class LLMGateway:
         try:
             if task_loop.is_closed():
                 return
-            task_loop.call_soon_threadsafe(task.cancel)
+
+            def _cancel_if_pending() -> None:
+                if not task.done():
+                    from .trace_log import trace_task_cancel
+                    trace_task_cancel(
+                        task, "llm_gateway._cancel_foreign_task"
+                    )
+                    task.cancel()
+
+            task_loop.call_soon_threadsafe(_cancel_if_pending)
         except RuntimeError:
             return
 
@@ -241,6 +250,8 @@ class LLMGateway:
             self._provider_backoff.clear()
             self._repeat_guard.clear()
         for task in tasks:
+            from .trace_log import trace_task_cancel
+            trace_task_cancel(task, "llm_gateway.shutdown")
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)

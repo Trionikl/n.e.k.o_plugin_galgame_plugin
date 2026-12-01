@@ -348,6 +348,40 @@ def trace(category: str, message: str, data: Any = None) -> None:
     _logger.trace(category, message, data)
 
 
+def trace_task_cancel(task: Any, reason: str) -> None:
+    """ТЗ 02.12: лог отмены задачи в МОМЕНТ вызова .cancel() — снаружи
+    отменённой задачи. Стек, снятый внутри отменённой задачи (например в
+    done-callback), пуст: исключение уже размотало фреймы. Здесь же стек
+    вызывающего ещё жив. Канал CANCEL: имя/repr задачи, последние 5
+    фреймов стека вызывающего и причина. Ошибки логирования не роняют
+    отмену."""
+    import traceback
+
+    try:
+        task_name = ""
+        try:
+            task_name = str(task.get_name())
+        except Exception:
+            task_name = ""
+        coro_repr = ""
+        try:
+            coro_repr = repr(task.get_coro())
+        except Exception:
+            coro_repr = ""
+        trace(
+            "CANCEL",
+            f"Отмена задачи: {task_name or coro_repr or '?'}",
+            {
+                "task_name": task_name,
+                "task_coro": coro_repr[:160],
+                "caller_stack": traceback.format_stack()[-5:],
+                "reason": str(reason or ""),
+            },
+        )
+    except Exception:
+        pass
+
+
 def read_trace_log(max_chars: int = _DEFAULT_READ_CHARS) -> str:
     return _logger.read(max_chars)
 

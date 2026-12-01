@@ -226,6 +226,8 @@ class SmartReadingPipeline:
         task = self._debounce_task
         self._debounce_task = None
         if task is not None and not task.done():
+            from .trace_log import trace_task_cancel
+            trace_task_cancel(task, "smart_reading debounce reset")
             task.cancel()
 
     async def _on_debounce_fired(self, now: float) -> None:
@@ -283,6 +285,8 @@ class SmartReadingPipeline:
                     self._trace(f"barge-in interrupt failed ({reason}): {exc}")
             task = current.task
             if task is not None and not task.done():
+                from .trace_log import trace_task_cancel
+                trace_task_cancel(task, f"smart_reading barge-in ({reason})")
                 task.cancel()
             current.cancelled = True
         current = self._current

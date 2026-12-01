@@ -287,6 +287,7 @@ from .trace_log import (
 )
 from .trace_log import (
     trace as _trace_log_write,
+    trace_task_cancel,
 )
 from .ui_api import build_open_ui_payload as build_open_ui_payload
 
@@ -1929,6 +1930,7 @@ class GalgamePlugin(
             finally:
                 pending = [task for task in asyncio.all_tasks(worker_loop) if not task.done()]
                 for task in pending:
+                    trace_task_cancel(task, "bridge poll loop shutdown")
                     task.cancel()
                 if pending:
                     worker_loop.run_until_complete(
@@ -1963,6 +1965,7 @@ class GalgamePlugin(
             if task is not current_task and not task.done()
         ]
         for task in pending:
+            trace_task_cancel(task, "_cancel_bridge_poll_loop_tasks_before_stop")
             task.cancel()
         if pending:
             await asyncio.gather(*pending, return_exceptions=True)
@@ -2116,6 +2119,10 @@ class GalgamePlugin(
                                 kind="warning",
                             )
                         )
+                        trace_task_cancel(
+                            self._bridge_poll_task,
+                            "bridge poll stale timeout (>45s)",
+                        )
                         self._bridge_poll_task.cancel()
                         with self._state_lock:
                             self._clear_pending_ocr_advance_captures_locked()
@@ -2255,6 +2262,7 @@ class GalgamePlugin(
         self._ocr_fast_loop_task = None
         if task.done():
             return
+        trace_task_cancel(task, "_cancel_ocr_fast_loop")
         task.cancel()
         try:
             await task
@@ -2449,6 +2457,7 @@ class GalgamePlugin(
                     wrapped.cancel()
                     await wrapped
                 else:
+                    trace_task_cancel(task, "cancel bridge background poll")
                     task.cancel()
                     await task
             except asyncio.CancelledError:
@@ -2520,6 +2529,7 @@ class GalgamePlugin(
         self._ocr_foreground_advance_monitor_task = None
         if task is None or task.done():
             return
+        trace_task_cancel(task, "_cancel_ocr_foreground_advance_monitor")
         task.cancel()
         try:
             await task

@@ -467,6 +467,15 @@ class GalgameNarratorMixin:
     def _narrator_cancel_pending_dwell(self) -> None:
         task = getattr(self, "_narrator_pending_dwell_task", None)
         if task is not None and not task.done():
+            _trace_log_write(
+                "CANCEL",
+                "Отмена задачи: narrator_pending_dwell",
+                {
+                    "task_name": "narrator_pending_dwell",
+                    "reason": "новая реплика отменила ожидающую dwell "
+                              "(fast text advance)",
+                },
+            )
             task.cancel()
         self._narrator_pending_dwell_task = None
 

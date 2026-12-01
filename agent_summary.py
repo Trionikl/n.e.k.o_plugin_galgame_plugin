@@ -3210,6 +3210,10 @@ class AgentSummaryMixin:
                         if str(key)
                     }
                 )
+                from .trace_log import trace_task_cancel
+                trace_task_cancel(
+                    pending, "устаревшая капсула superseded новым наблюдением"
+                )
                 pending.cancel()
         consumed_event_keys = tuple(
             dict.fromkeys([*superseded_event_keys, *candidate_event_keys])
