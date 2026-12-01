@@ -17,3 +17,7 @@ static/galgame_trace.log.1
 /data/galgame_store.json.lock
 .env
 .DS_Store
+opencode.json
+opencode*.json
+.vscode/
+static/*.log
